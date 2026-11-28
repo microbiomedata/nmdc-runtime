@@ -3617,6 +3617,31 @@ def test_create_invalid_job(api_site_client):
     # Verify no job was created.
     assert jobs_collection.count_documents({}) == num_jobs_initial
 
+
+def test_create_job_without_auth_returns_401(base_url: str):
+    """Test that `POST /jobs` without auth info returns HTTP 401 (not HTTP 500)."""
+
+    # Count the number of `jobs` in the collection.
+    mdb = get_mongo_db()
+    jobs_collection = mdb.get_collection("jobs")
+    num_jobs_initial = jobs_collection.count_documents({})
+
+    # Generate a valid `JobIn` payload.
+    faker = Faker()
+    job: dict = faker.generate_jobs(1, name="My job name")[0]
+    del job["id"]
+    del job["created_at"]
+
+    # Send the request without any authentication headers.
+    response = requests.post(f"{base_url}/jobs", json=job)
+
+    # Verify the response status code is 401 Unauthorized (i.e. 4xx, not 5xx).
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+    # Verify that no job was created.
+    assert jobs_collection.count_documents({}) == num_jobs_initial
+
+
 def test_get_globus_tasks_by_id(api_user_client):
     """Test retrieving a Globus task by its ID via GET /wf_file_staging/globus_tasks/{task_id} endpoint."""
 
