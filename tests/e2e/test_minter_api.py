@@ -104,3 +104,13 @@ def test_mint_id_rejects_invalid_quantity(api_site_client):
     with pytest.raises(requests.HTTPError) as exc_info:
         _ = api_site_client.request("POST", "/pids/mint", body)
     assert exc_info.value.response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_mint_id_rejects_missing_schema_class(api_site_client):
+    """Confirm a site client cannot mint an ID without specifying a schema class."""
+
+    body = {"how_many": 1}
+
+    with pytest.raises(requests.HTTPError) as exc_info:
+        _ = api_site_client.request("POST", "/pids/mint", body)
+    assert exc_info.value.response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT

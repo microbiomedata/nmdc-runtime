@@ -3,9 +3,9 @@ import re
 from typing import Optional
 
 from base32_lib import base32
-from pydantic import BaseModel, PositiveInt
+from pydantic import BaseModel, Field, PositiveInt
 
-from nmdc_runtime.minter.config import schema_classes, typecodes
+from nmdc_runtime.minter.config import typecodes
 
 
 class Entity(BaseModel):
@@ -54,9 +54,38 @@ class MintingRequest(ValueObject):
     how_many: PositiveInt
 
 
+class SchemaClass(Entity):
+    """An NMDC schema class for which persistent identifiers can be minted."""
+
+    # TODO: Consider renaming `id` to `class_uri` (or using a Pydantic alias to support the latter).
+    id: str = Field(
+        ...,
+        title="Schema class URI",
+        description=(
+            "The `class_uri` of the [NMDC schema class](https://microbiomedata.github.io/nmdc-schema/#classes) "
+            "for which you want to mint IDs (e.g. `nmdc:Biosample`)."
+        ),
+        examples=["nmdc:Biosample"],
+    )
+
+
 class AuthenticatedMintingRequest(ValueObject):
-    schema_class: Entity = Entity(id=schema_classes()[0]["id"])
-    how_many: PositiveInt = 1
+    """Parameters for requesting that one or more persistent identifiers be minted."""
+
+    # Note: In the Git commit following #cb3f128a, we started requiring that the request specify
+    #       the `schema_class` _explicitly_, rather than falling back to _whatever_ schema class
+    #       happened to be first in the list returned by the `schema_classes` function.
+    schema_class: SchemaClass = Field(
+        ...,
+        title="Schema class",
+        description="An object identifying the NMDC schema class for which you want to mint IDs.",
+    )
+    how_many: PositiveInt = Field(
+        default=1,
+        title="How many",
+        description="The number of IDs you want to mint. Must be a positive integer (at least 1).",
+        examples=[1],
+    )
 
 
 class ResolutionRequest(ValueObject):
