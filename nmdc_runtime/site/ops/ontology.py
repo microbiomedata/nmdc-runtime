@@ -19,7 +19,7 @@ from ontology_loader.ontology_load_controller import OntologyLoaderController
         "output_directory": Field(Noneable(str), default_value=None, is_required=False),
         "generate_reports": Field(bool, default_value=True, is_required=False),
         # Which ancestor closures ontology-loader stores in ontology_relation_set:
-        # "combined" (is_a plus part of), "isa", "partof", "all" (all three) or "none".
+        # "combined" (is-a plus part-of), "isa", "partof", "all" (all three) or "none".
         # nmdc-server builds its environment filters from "combined", so keep that in any choice.
         "closure": Field(str, default_value="combined", is_required=False),
     },
