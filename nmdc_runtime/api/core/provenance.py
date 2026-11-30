@@ -11,6 +11,7 @@ from nmdc_runtime.api.models.query import UpdateStatement
 NAMES_OF_COLLECTIONS_ALLOWING_DOCUMENTS_HAVING_PROVENANCE_METADATA_FIELD: Set[str] = {
     "biosample_set",
     "data_generation_set",
+    "organism_sample_set",
     "study_set",
 }
 
@@ -20,6 +21,7 @@ TYPES_OF_CLASSES_HAVING_PROVENANCE_METADATA_SLOT: Set[str] = {
     "nmdc:DataGeneration",
     "nmdc:MassSpectrometry",
     "nmdc:NucleotideSequencing",
+    "nmdc:OrganismSample",
     "nmdc:Study",
 }
 
