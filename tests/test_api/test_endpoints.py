@@ -1852,7 +1852,10 @@ def test_queries_run_populates_provenance_metadata(api_user_client, collection_n
         "username": api_user_client.username,
         "action": "/queries:run(query_cmd:DeleteCommand)",
     }
-    did_insert_allowance: bool = False  # keep track of whether we'll clean it up later
+
+    # Initialize flags that we can use to keep track of what we need to clean up later.
+    did_insert_allowance: bool = False
+    did_insert_referenced_study: bool = False
 
     # Generate test documents (and a referenced study if needed for referential integrity).
     faker = Faker()
@@ -1880,6 +1883,7 @@ def test_queries_run_populates_provenance_metadata(api_user_client, collection_n
         if referenced_study is not None:
             assert study_set.count_documents({"id": referenced_study["id"]}) == 0
             study_set.insert_one(referenced_study)
+            did_insert_referenced_study = True
 
         # Test 1: Confirm the endpoint populates the `provenance_metadata.mod_date` field.
         try:
@@ -1959,7 +1963,7 @@ def test_queries_run_populates_provenance_metadata(api_user_client, collection_n
         finally:
             collection.delete_many({"id": doc_b["id"]})
     finally:
-        if referenced_study is not None:
+        if did_insert_referenced_study and referenced_study is not None:
             study_set.delete_many({"id": referenced_study["id"]})
         if did_insert_allowance:
             allowances_collection.delete_many(allow_spec)
