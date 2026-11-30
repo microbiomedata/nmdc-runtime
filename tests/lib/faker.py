@@ -13,6 +13,7 @@ from nmdc_schema.nmdc import (
     NucleotideSequencing,
     NucleotideSequencingEnum,
     OntologyClass,
+    OrganismSample,
     ProcessingInstitutionEnum,
     ReadQcAnalysis,
     Study,
@@ -220,6 +221,66 @@ class Faker:
             # Validate the parameters by attempting to instantiate a `Biosample`.
             instance = Biosample(**params)
             
+            # Dump the instance to a `dict` (technically, to a `JsonObj`).
+            document = json_dumper.to_dict(instance)
+            documents.append(document)
+
+        return documents
+
+
+    def generate_organism_samples(self, quantity: int, associated_studies: List[str], **overrides) -> List[dict]:
+        """
+        Generates the specified number of schema-compliant `organism_sample_set` documents.
+        The documents comply with schema v11.26.0.
+
+        Unless overridden, the `name` value will be unique for each document generated
+        by a given `Faker` instance.
+
+        Reference: https://microbiomedata.github.io/nmdc-schema/OrganismSample/
+
+        :param quantity: Number of documents to create
+        :param associated_studies: IDs of studies associated with each organism sample
+        :param overrides: Fields, if any, to add or override in each document
+        :return: The generated documents
+
+        >>> f = Faker()
+        >>> organism_samples = f.generate_organism_samples(1, associated_studies=['nmdc:sty-00-000001'])
+        >>> len(organism_samples)
+        1
+        >>> organism_samples[0]['id']
+        'nmdc:osm-00-000001'
+        >>> organism_samples[0]['associated_studies']
+        ['nmdc:sty-00-000001']
+        >>> organism_samples[0]['type']
+        'nmdc:OrganismSample'
+
+        # Test: Omitting a required parameter.
+        >>> f.generate_organism_samples(1)
+        Traceback (most recent call last):
+            ...
+        TypeError: Faker.generate_organism_samples() missing 1 required positional argument: 'associated_studies'
+
+        # Test: Generating an invalid document.
+        >>> f.generate_organism_samples(1, associated_studies=['nmdc:sty-00-000001'], ploidy='no_such_ploidy')
+        Traceback (most recent call last):
+            ...
+        ValueError: Unknown PloidyEnum enumeration code: no_such_ploidy
+        """
+
+        documents = []
+        for i in range(quantity):
+            organism_sample_id = self.make_unique_id("nmdc:osm-00-")
+            params = {
+                "id": organism_sample_id,
+                "type": OrganismSample.class_class_curie,
+                "associated_studies": associated_studies,
+                "name": f"name_{self.counts['nmdc:osm-00-']}",
+                **overrides,
+            }
+
+            # Validate the parameters by attempting to instantiate an `OrganismSample`.
+            instance = OrganismSample(**params)
+
             # Dump the instance to a `dict` (technically, to a `JsonObj`).
             document = json_dumper.to_dict(instance)
             documents.append(document)
