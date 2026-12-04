@@ -302,7 +302,7 @@ def update_user(
 @router.patch(
     "/admin/users/password",
     status_code=status.HTTP_200_OK,
-    name="Reset a user's password",
+    name="Reset the password of a user",
     description="Reset the password for the specified user (Admin Only)",
 )
 def admin_reset_user_password(
