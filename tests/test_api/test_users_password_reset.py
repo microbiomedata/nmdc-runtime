@@ -3,7 +3,6 @@ Tests targeting user password reset endpoints and password/user creation timesta
 """
 
 from datetime import datetime, timedelta, timezone
-import time
 
 import pytest
 import requests
@@ -11,7 +10,7 @@ from starlette import status
 
 from nmdc_runtime.api.core.auth import get_password_hash, verify_password
 from nmdc_runtime.api.db.mongo import get_mongo_db
-from nmdc_runtime.api.models.user import UserIn, UserInDB
+from nmdc_runtime.api.models.user import UserInDB
 from nmdc_runtime.site.resources import RuntimeApiUserClient
 
 
@@ -125,6 +124,28 @@ def test_self_service_password_reset_validation_errors(base_url, managed_test_us
             {"new_password": "2short!"},
         )
     assert exc_info.value.response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    # Password exceeding 72 UTF-8 bytes (ASCII or multi-byte) -> 422.
+    # Note: Here, we're building a tuple containing four invalid passwords. As a reminder,
+    #       Unicode characters can take anywhere from 1 to 4 bytes to store.
+    for invalid_password in ("a" * 73, "é" * 37, "€" * 25, "🥔" * 19):
+        with pytest.raises(requests.exceptions.HTTPError) as exc_info:
+            client.request(
+                "PATCH",
+                "/users/me/password",
+                {"new_password": invalid_password},
+            )
+        assert (
+            exc_info.value.response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        )
+
+    # Password at exact 72 UTF-8 byte boundary (36 two-byte chars) -> 200.
+    response = client.request(
+        "PATCH",
+        "/users/me/password",
+        {"new_password": "é" * 36},
+    )
+    assert response.status_code == status.HTTP_200_OK
 
     # Extra fields forbidden -> 422.
     with pytest.raises(requests.exceptions.HTTPError) as exc_info:
@@ -245,6 +266,32 @@ def test_admin_password_reset_validation_and_not_found(
             },
         )
     assert exc_info.value.response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    # Note: Here, we're building a tuple containing four invalid passwords. As a reminder,
+    #       Unicode characters can take anywhere from 1 to 4 bytes to store.
+    for invalid_password in ("a" * 73, "é" * 37, "€" * 25, "🥔" * 19):
+        with pytest.raises(requests.exceptions.HTTPError) as exc_info:
+            api_admin_user_client.request(
+                "PATCH",
+                "/admin/users/password",
+                {
+                    "username": managed_test_user["username"],
+                    "new_password": invalid_password,
+                },
+            )
+        assert (
+            exc_info.value.response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        )
+
+    response = api_admin_user_client.request(
+        "PATCH",
+        "/admin/users/password",
+        {
+            "username": managed_test_user["username"],
+            "new_password": "é" * 36,
+        },
+    )
+    assert response.status_code == status.HTTP_200_OK
 
     with pytest.raises(requests.exceptions.HTTPError) as exc_info:
         api_admin_user_client.request(

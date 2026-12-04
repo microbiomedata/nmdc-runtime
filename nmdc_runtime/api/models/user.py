@@ -1,11 +1,11 @@
 import logging
 from datetime import datetime
-from typing import List, Optional, Union
+from typing import Annotated, List, Optional, Union
 
 import pymongo.database
 from fastapi import Depends, HTTPException, status
 from jose import jwt
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from jose.exceptions import ExpiredSignatureError, JWTClaimsError, JWTError
 
 from nmdc_runtime.api.core.auth import (
@@ -41,6 +41,17 @@ class UserInDB(User):
     password_updated_at: Optional[datetime] = None
 
 
+def validate_password_utf8_byte_length(password: str) -> str:
+    """Validate that the UTF-8 encoding of `password` does not exceed bcrypt's 72-byte limit."""
+    if len(password.encode("utf-8")) > 72:
+        raise ValueError("Password must not exceed 72 bytes when UTF-8 encoded.")
+    return password
+
+
+# Docs: https://pydantic.dev/docs/validation/latest/concepts/validators/#field-after-validator
+PasswordStr = Annotated[str, AfterValidator(validate_password_utf8_byte_length)]
+
+
 class UserPasswordResetIn(BaseModel):
     """The request payload for a user resetting their own password."""
 
@@ -48,7 +59,7 @@ class UserPasswordResetIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # The user submitting the request must specify its new (future) password.
-    new_password: str = Field(
+    new_password: PasswordStr = Field(
         ...,
         min_length=8,
         description="The new password for your account.",
@@ -71,7 +82,7 @@ class AdminUserPasswordResetIn(BaseModel):
     )
 
     # The admin must specify the user's new (future) password.
-    new_password: str = Field(
+    new_password: PasswordStr = Field(
         ...,
         min_length=8,
         description="The new password for the user.",
