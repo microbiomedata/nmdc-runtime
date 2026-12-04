@@ -99,7 +99,7 @@ def get_password_hash(password) -> str:
     Instead of storing plain-text passwords in the database, authentication systems store
     hashes (derived from the plain-text passwords using one-way functions) so the original
     password cannot be read if the database is exposed.
-    
+
     In our case, we go further and add a salt string (i.e. a random string) to the password before
     we generate a hash from it, and we use a different salt string every time we generate a hash,
     even for the same plain-text password. We get this for free because we use `bcrypt`.
