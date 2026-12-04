@@ -52,8 +52,8 @@ class UserIn(User):
     password: PasswordStr
 
 
-class UserPasswordResetIn(BaseModel):
-    """The request payload for a user resetting their own password."""
+class UserPasswordUpdateIn(BaseModel):
+    """The request payload for a user updating their own password."""
 
     # Disallow payloads that contain fields other than the ones defined here.
     model_config = ConfigDict(extra="forbid")
@@ -67,8 +67,8 @@ class UserPasswordResetIn(BaseModel):
     )
 
 
-class AdminUserPasswordResetIn(BaseModel):
-    """The request payload for an admin resetting a user's password."""
+class AdminUserPasswordUpdateIn(BaseModel):
+    """The request payload for an admin updating a user's password."""
 
     # Disallow payloads that contain fields other than the ones defined here.
     model_config = ConfigDict(extra="forbid")
@@ -77,7 +77,7 @@ class AdminUserPasswordResetIn(BaseModel):
     username: str = Field(
         ...,
         min_length=1,
-        description="The username of the user whose password you want to reset.",
+        description="The username of the user whose password you want to update.",
         examples=["jean@example.com"],
     )
 

@@ -24,10 +24,10 @@ from nmdc_runtime.api.db.mongo import get_mongo_db
 from nmdc_runtime.api.endpoints.util import BASE_URL_EXTERNAL
 from nmdc_runtime.api.models.site import authenticate_site_client
 from nmdc_runtime.api.models.user import (
-    AdminUserPasswordResetIn,
+    AdminUserPasswordUpdateIn,
     UserInDB,
     UserIn,
-    UserPasswordResetIn,
+    UserPasswordUpdateIn,
     get_user,
 )
 from nmdc_runtime.api.models.user import (
@@ -217,11 +217,11 @@ def _update_user_password(
 @router.patch(
     "/users/me/password",
     status_code=status.HTTP_200_OK,
-    name="Reset your password",
-    description="Resets the password of the currently logged-in user",
+    name="Update your password",
+    description="Updates the password of the currently logged-in user",
 )
-def reset_my_password(
-    body: UserPasswordResetIn,
+def update_my_password(
+    body: UserPasswordUpdateIn,
     current_user_and_prefix: tuple[UserInDB, str] = Depends(
         get_current_active_user_and_subject_prefix
     ),
@@ -234,7 +234,7 @@ def reset_my_password(
     if subject_prefix != "user:":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Site clients cannot use this API endpoint to reset their passwords.",
+            detail="Site clients cannot use this API endpoint to update their passwords.",
         )
     _update_user_password(mdb, current_user.username, body.new_password)
     return PlainTextResponse(
@@ -302,18 +302,18 @@ def update_user(
 @router.patch(
     "/admin/users/password",
     status_code=status.HTTP_200_OK,
-    name="Reset a user's password",
-    description="Reset the password for the specified user (Admin Only)",
+    name="Update the password of a user",
+    description="Update the password for the specified user (Admin Only)",
 )
-def admin_reset_user_password(
-    body: AdminUserPasswordResetIn,
+def admin_update_user_password(
+    body: AdminUserPasswordUpdateIn,
     requester: User = Depends(get_current_active_user),
     mdb: pymongo.database.Database = Depends(get_mongo_db),
 ):
     if not is_admin(requester):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only admins can reset the password of an arbitrary user.",
+            detail="Only admins can update the password of an arbitrary user.",
         )
     _update_user_password(mdb, body.username, body.new_password)
     return PlainTextResponse(
