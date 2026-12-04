@@ -1,5 +1,5 @@
 """
-Tests targeting user password reset endpoints and password/user creation timestamps.
+Tests targeting user password update endpoints and password/user creation timestamps.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -23,14 +23,14 @@ def _as_utc(dt: datetime) -> datetime:
 def managed_test_user():
     """Creates a dedicated test user without timestamp fields and cleans it up afterward."""
     mdb = get_mongo_db()
-    username = "__test_password_reset_user"
+    username = "__test_password_update_user"
     initial_password = "InitialPassword123!"
     mdb.users.delete_one({"username": username})
     mdb.users.insert_one(
         UserInDB(
             username=username,
-            email="test_reset@example.org",
-            full_name="Test Reset User",
+            email="test_update@example.org",
+            full_name="Test Update User",
             hashed_password=get_password_hash(initial_password),
             site_admin=["testsite"],
             disabled=False,
@@ -45,7 +45,7 @@ def managed_test_user():
     mdb.users.delete_one({"username": username})
 
 
-def test_self_service_password_reset_requires_authentication(base_url):
+def test_self_service_password_update_requires_authentication(base_url):
     response = requests.patch(
         f"{base_url}/users/me/password",
         json={"new_password": "NewPassword123!"},
@@ -53,7 +53,7 @@ def test_self_service_password_reset_requires_authentication(base_url):
     assert response.status_code == status.HTTP_401_UNAUTHORIZED
 
 
-def test_self_service_password_reset_rejects_site_client(api_site_client):
+def test_self_service_password_update_rejects_site_client(api_site_client):
     with pytest.raises(requests.exceptions.HTTPError) as exc_info:
         api_site_client.request(
             "PATCH",
@@ -63,7 +63,7 @@ def test_self_service_password_reset_rejects_site_client(api_site_client):
     assert exc_info.value.response.status_code == status.HTTP_403_FORBIDDEN
 
 
-def test_self_service_password_reset_rejects_site_client_even_with_matching_user_doc(
+def test_self_service_password_update_rejects_site_client_even_with_matching_user_doc(
     api_site_client,
 ):
     mdb = get_mongo_db()
@@ -94,7 +94,9 @@ def test_self_service_password_reset_rejects_site_client_even_with_matching_user
         mdb.users.delete_one({"username": site_client_id})
 
 
-def test_self_service_password_reset_rejects_disabled_user(base_url, managed_test_user):
+def test_self_service_password_update_rejects_disabled_user(
+    base_url, managed_test_user
+):
     mdb = get_mongo_db()
     client = RuntimeApiUserClient(base_url=base_url, **managed_test_user)
     client.ensure_token()
@@ -113,7 +115,7 @@ def test_self_service_password_reset_rejects_disabled_user(base_url, managed_tes
     assert exc_info.value.response.status_code == status.HTTP_400_BAD_REQUEST
 
 
-def test_self_service_password_reset_validation_errors(base_url, managed_test_user):
+def test_self_service_password_update_validation_errors(base_url, managed_test_user):
     client = RuntimeApiUserClient(base_url=base_url, **managed_test_user)
 
     # Password shorter than min_length (8) -> 422.
@@ -160,7 +162,9 @@ def test_self_service_password_reset_validation_errors(base_url, managed_test_us
     assert exc_info.value.response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
-def test_self_service_password_reset_success_and_timestamp(base_url, managed_test_user):
+def test_self_service_password_update_success_and_timestamp(
+    base_url, managed_test_user
+):
     mdb = get_mongo_db()
     username = managed_test_user["username"]
     password_initial = managed_test_user["password"]
@@ -176,7 +180,7 @@ def test_self_service_password_reset_success_and_timestamp(base_url, managed_tes
         "/users/me/password",
         {"new_password": replacement_password},  # different from old one
     )
-    timestamp_after_reset = datetime.now(timezone.utc) + timedelta(seconds=1)
+    timestamp_after_update = datetime.now(timezone.utc) + timedelta(seconds=1)
     assert response.status_code == status.HTTP_200_OK
 
     user_final: dict = mdb.users.find_one({"username": username})
@@ -188,7 +192,7 @@ def test_self_service_password_reset_success_and_timestamp(base_url, managed_tes
 
     password_updated_at = user_final["password_updated_at"]
     assert isinstance(password_updated_at, datetime)
-    assert timestamp_initial <= _as_utc(password_updated_at) <= timestamp_after_reset
+    assert timestamp_initial <= _as_utc(password_updated_at) <= timestamp_after_update
 
     # Confirm that the initial password can no longer be used to obtain a token.
     token_response_using_old_password = requests.post(
@@ -213,7 +217,7 @@ def test_self_service_password_reset_success_and_timestamp(base_url, managed_tes
     assert token_response_using_new_password.status_code == status.HTTP_200_OK
 
 
-def test_admin_password_reset_forbids_unauthenticated_and_non_admin(
+def test_admin_password_update_forbids_unauthenticated_and_non_admin(
     base_url, api_user_client, managed_test_user
 ):
     response = requests.patch(
@@ -237,11 +241,11 @@ def test_admin_password_reset_forbids_unauthenticated_and_non_admin(
     assert exc_info.value.response.status_code == status.HTTP_403_FORBIDDEN
 
 
-def test_admin_password_reset_validation_and_not_found(
+def test_admin_password_update_validation_and_not_found(
     api_admin_user_client, managed_test_user
 ):
     mdb = get_mongo_db()
-    nonexistent_username = "__nonexistent_user_for_password_reset"
+    nonexistent_username = "__nonexistent_user_for_password_update"
     mdb.users.delete_one({"username": nonexistent_username})
 
     with pytest.raises(requests.exceptions.HTTPError) as exc_info:
@@ -306,7 +310,7 @@ def test_admin_password_reset_validation_and_not_found(
     assert exc_info.value.response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
-def test_admin_password_reset_success_and_timestamp(
+def test_admin_password_update_success_and_timestamp(
     base_url, api_admin_user_client, managed_test_user
 ):
     mdb = get_mongo_db()
@@ -317,7 +321,7 @@ def test_admin_password_reset_success_and_timestamp(
     assert "password_updated_at" not in user_initial
 
     timestamp_initial = datetime.now(timezone.utc) - timedelta(seconds=1)
-    replacement_password = "AdminResetPassword123!"
+    replacement_password = "AdminUpdatedPassword123!"
     response = api_admin_user_client.request(
         "PATCH",
         "/admin/users/password",
@@ -326,7 +330,7 @@ def test_admin_password_reset_success_and_timestamp(
             "new_password": replacement_password,
         },
     )
-    timestamp_after_reset = datetime.now(timezone.utc) + timedelta(seconds=1)
+    timestamp_after_update = datetime.now(timezone.utc) + timedelta(seconds=1)
     assert response.status_code == status.HTTP_200_OK
 
     user_final: dict = mdb.users.find_one({"username": username})
@@ -338,7 +342,7 @@ def test_admin_password_reset_success_and_timestamp(
 
     password_updated_at = user_final["password_updated_at"]
     assert isinstance(password_updated_at, datetime)
-    assert timestamp_initial <= _as_utc(password_updated_at) <= timestamp_after_reset
+    assert timestamp_initial <= _as_utc(password_updated_at) <= timestamp_after_update
 
     # Confirm that the new password can be used to obtain a token.
     token_response_using_new_password = requests.post(

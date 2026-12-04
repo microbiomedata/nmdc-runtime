@@ -46,10 +46,10 @@ Share the new user's password securely with them. For example, a free instance o
 [snappass.polyneme.xyz](https://snappass.polyneme.xyz). This will generate a one-time link that you can email, send via
 Slack message, etc. to the new user.
 
-## Reset a user's password
+## Update a user's password
 
 > **Important:** Only Runtime administrators (i.e. Runtime users that are admins of the special site
-> named "`nmdc-runtime-useradmin`") can reset another user's password.
+> named "`nmdc-runtime-useradmin`") can update another user's password.
 
 You can go to `PATCH /admin/users/password` and click `Try it out`. In the request body, specify
 the target user's `username` and their `new_password` (at least 8 characters and at most 72
