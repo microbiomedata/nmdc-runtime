@@ -19,15 +19,22 @@ from nmdc_runtime.api.core.auth import (
     credentials_exception,
 )
 from nmdc_runtime.api.core.auth import get_password_hash
-from nmdc_runtime.api.core.util import generate_secret
+from nmdc_runtime.api.core.util import generate_secret, now
 from nmdc_runtime.api.db.mongo import get_mongo_db
 from nmdc_runtime.api.endpoints.util import BASE_URL_EXTERNAL
 from nmdc_runtime.api.models.site import authenticate_site_client
-from nmdc_runtime.api.models.user import UserInDB, UserIn, get_user
+from nmdc_runtime.api.models.user import (
+    AdminUserPasswordResetIn,
+    UserInDB,
+    UserIn,
+    UserPasswordResetIn,
+    get_user,
+)
 from nmdc_runtime.api.models.user import (
     authenticate_user,
     User,
     get_current_active_user,
+    get_current_active_user_and_subject_prefix,
 )
 from nmdc_runtime.config import (
     ORCID_BASE_URL,
@@ -104,11 +111,17 @@ async def login_for_access_token(
                     raise credentials_exception
                 subject: str = payload.get("sub")
                 user = get_user(mdb, subject)
+
+                # If we didn't find an existing user having the username we extracted from the
+                # token, we automatically create such a user now.
                 if user is None:
+                    created_at = now()
                     mdb.users.insert_one(
                         UserInDB(
                             username=subject,
                             hashed_password=get_password_hash(generate_secret()),
+                            user_created_at=created_at,
+                            password_updated_at=created_at,
                         ).model_dump(exclude_unset=True)
                     )
                     user = get_user(mdb, subject)
@@ -176,6 +189,59 @@ def is_admin(user: User):
     return False
 
 
+def _update_user_password(
+    mdb: pymongo.database.Database, username: str, new_password: str
+) -> None:
+    """
+    Updates the password of the user (having the specified username) to be the hashed version
+    of the new password passed in. Also updates the `password_updated_at` timestamp to be now.
+    """
+    hashed_password = get_password_hash(new_password)
+    updated_at = now()
+    result = mdb.users.update_one(
+        {"username": username},
+        {
+            "$set": {
+                "hashed_password": hashed_password,
+                "password_updated_at": updated_at,
+            }
+        },
+    )
+    if result.matched_count == 0:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User '{username}' not found.",
+        )
+
+
+@router.patch(
+    "/users/me/password",
+    status_code=status.HTTP_200_OK,
+    name="Reset your password",
+    description="Resets the password of the currently logged-in user",
+)
+def reset_my_password(
+    body: UserPasswordResetIn,
+    current_user_and_prefix: tuple[UserInDB, str] = Depends(
+        get_current_active_user_and_subject_prefix
+    ),
+    mdb: pymongo.database.Database = Depends(get_mongo_db),
+):
+    # Note: Site clients and users are stored in two different collections, and there is nothing
+    #       preventing a user from being given the same name as a site client. So, here, we
+    #       ensure that we're dealing with a normal user.
+    current_user, subject_prefix = current_user_and_prefix
+    if subject_prefix != "user:":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Site clients cannot use this API endpoint to reset their passwords.",
+        )
+    _update_user_password(mdb, current_user.username, body.new_password)
+    return PlainTextResponse(
+        content=f"Password for user '{current_user.username}' has been updated."
+    )
+
+
 @router.post(
     "/users",
     status_code=status.HTTP_201_CREATED,
@@ -189,10 +255,13 @@ def create_user(
     mdb: pymongo.database.Database = Depends(get_mongo_db),
 ):
     check_can_create_user(requester)
+    created_at = now()
     mdb.users.insert_one(
         UserInDB(
             **user_in.model_dump(),
             hashed_password=get_password_hash(user_in.password),
+            user_created_at=created_at,
+            password_updated_at=created_at,
         ).model_dump(exclude_unset=True)
     )
     return mdb.users.find_one({"username": user_in.username})
@@ -219,6 +288,7 @@ def update_user(
             hashed_password=get_password_hash(
                 user_in.password
             ),  # Store the password hash
+            password_updated_at=now(),
         ).model_dump(exclude_unset=True)
     else:
         user_dict = UserIn(
@@ -227,6 +297,28 @@ def update_user(
 
     mdb.users.update_one({"username": username}, {"$set": user_dict})
     return mdb.users.find_one({"username": user_in.username})
+
+
+@router.patch(
+    "/admin/users/password",
+    status_code=status.HTTP_200_OK,
+    name="Reset a user's password",
+    description="Reset the password for the specified user (Admin Only)",
+)
+def admin_reset_user_password(
+    body: AdminUserPasswordResetIn,
+    requester: User = Depends(get_current_active_user),
+    mdb: pymongo.database.Database = Depends(get_mongo_db),
+):
+    if not is_admin(requester):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only admins can reset the password of an arbitrary user.",
+        )
+    _update_user_password(mdb, body.username, body.new_password)
+    return PlainTextResponse(
+        content=f"Password for user '{body.username}' has been updated."
+    )
 
 
 @router.get(

@@ -19,6 +19,18 @@ and the "password" field will turn into asterisks, as shown here:
 Once you're logged in, click the "Close" button to close the modal and return
 focus to the API documentation.
 
+## Update your password
+
+Once logged in as a user (not as a site client), you can change your password by going to
+`PATCH /users/me/password` and clicking `Try it out`. In the request body, specify `new_password`
+(at least 8 characters and at most 72 [UTF-8](https://en.wikipedia.org/wiki/UTF-8) bytes):
+
+```json
+{
+  "new_password": "your_new_password"
+}
+```
+
 ## Create a user
 
 > **Important:** Only Runtime administrators (i.e. Runtime users that are admins of the special site
@@ -33,6 +45,25 @@ Share the new user's password securely with them. For example, a free instance o
 [snappass](https://github.com/pinterest/snappass) web app is hosted by Polyneme at
 [snappass.polyneme.xyz](https://snappass.polyneme.xyz). This will generate a one-time link that you can email, send via
 Slack message, etc. to the new user.
+
+## Reset a user's password
+
+> **Important:** Only Runtime administrators (i.e. Runtime users that are admins of the special site
+> named "`nmdc-runtime-useradmin`") can reset another user's password.
+
+You can go to `PATCH /admin/users/password` and click `Try it out`. In the request body, specify
+the target user's `username` and their `new_password` (at least 8 characters and at most 72
+[UTF-8](https://en.wikipedia.org/wiki/UTF-8) bytes):
+
+```json
+{
+  "username": "bob_the_bioinformatician",
+  "new_password": "new_password_for_bob"
+}
+```
+
+Share the new password securely with the user (for example, via SnapPass), and invite them to change
+it via `PATCH /users/me/password` to something that you don't know.
 
 ## Create a site client
 

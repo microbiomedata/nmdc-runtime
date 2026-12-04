@@ -66,6 +66,16 @@ If you are an admin (as defined above), you can create a user by submitting an H
 a secret sharing service such as [SnapPass](https://github.com/pinterest/snappass). If the sender
 and recipient are LBNL employees, the sender can use [LBNL's own SnapPass instance](https://snappass.lbl.gov).
 
+### Reset a user's password
+
+Regular users can also update their own passwords (once logged in) via `PATCH /users/me/password`.
+
+If you are an admin of `nmdc-runtime-useradmin`, you can reset an existing user's password by
+submitting an HTTP request to `PATCH /admin/users/password` with a JSON body containing `username`
+and `new_password` (at least 8 characters and at most 72
+[UTF-8](https://en.wikipedia.org/wiki/UTF-8) bytes). As with creating a user, we
+recommend sharing the new password securely (e.g. via SnapPass).
+
 ## Managing API permissions
 
 The Runtime was designed to use an "allowance" system. An "allowance" is a MongoDB document that maps

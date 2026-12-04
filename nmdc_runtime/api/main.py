@@ -35,6 +35,7 @@ from nmdc_runtime.config import ORCID_BASE_URL, ORCID_NMDC_CLIENT_ID
 from nmdc_runtime.api.core.auth import (
     get_password_hash,
 )
+from nmdc_runtime.api.core.util import now
 from nmdc_runtime.api.db.mongo import get_mongo_db
 from nmdc_runtime.api.endpoints import (
     allowances,
@@ -122,19 +123,26 @@ def ensure_initial_resources_on_boot():
             doc = model.model_dump()
             mdb[collection_name].replace_one({"id": doc["id"]}, doc, upsert=True)
 
+    # This block of code creates the user account for the Runtime admin, if that user account does
+    # not already exist. In late 2026, we introduced the `user_created_at` and `password_updated_at`
+    # fields to keep track of when those things happened. In this case, we initialize them both to
+    # the current timestamp.
     username = os.getenv("API_ADMIN_USER")
     admin_ok = mdb.users.count_documents(({"username": username})) > 0
     if not admin_ok:
+        created_at = now()
         mdb.users.replace_one(
             {"username": username},
             UserInDB(
                 username=username,
                 hashed_password=get_password_hash(os.getenv("API_ADMIN_PASS")),
                 site_admin=[os.getenv("API_SITE_ID")],
+                user_created_at=created_at,
+                password_updated_at=created_at,
             ).model_dump(exclude_unset=True),
             upsert=True,
         )
-        mdb.users.create_index("username", unique=True)
+    mdb.users.create_index("username", unique=True)
 
     site_id = os.getenv("API_SITE_ID")
     runtime_site_ok = mdb.sites.count_documents(({"id": site_id})) > 0

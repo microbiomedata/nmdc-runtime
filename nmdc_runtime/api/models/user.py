@@ -1,10 +1,11 @@
 import logging
-from typing import List, Optional, Union
+from datetime import datetime
+from typing import Annotated, List, Optional, Union
 
 import pymongo.database
 from fastapi import Depends, HTTPException, status
 from jose import jwt
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from jose.exceptions import ExpiredSignatureError, JWTClaimsError, JWTError
 
 from nmdc_runtime.api.core.auth import (
@@ -30,12 +31,63 @@ class User(BaseModel):
     disabled: Optional[bool] = False
 
 
-class UserIn(User):
-    password: str
-
-
 class UserInDB(User):
     hashed_password: str
+    user_created_at: Optional[datetime] = None
+    password_updated_at: Optional[datetime] = None
+
+
+def validate_password_utf8_byte_length(password: str) -> str:
+    """Validate that the UTF-8 encoding of `password` does not exceed bcrypt's 72-byte limit."""
+    if len(password.encode("utf-8")) > 72:
+        raise ValueError("Password must not exceed 72 bytes when UTF-8 encoded.")
+    return password
+
+
+# Docs: https://pydantic.dev/docs/validation/latest/concepts/validators/#field-after-validator
+PasswordStr = Annotated[str, AfterValidator(validate_password_utf8_byte_length)]
+
+
+class UserIn(User):
+    password: PasswordStr
+
+
+class UserPasswordResetIn(BaseModel):
+    """The request payload for a user resetting their own password."""
+
+    # Disallow payloads that contain fields other than the ones defined here.
+    model_config = ConfigDict(extra="forbid")
+
+    # The user submitting the request must specify its new (future) password.
+    new_password: PasswordStr = Field(
+        ...,
+        min_length=8,
+        description="The new password for your account.",
+        examples=["new_password_42!"],
+    )
+
+
+class AdminUserPasswordResetIn(BaseModel):
+    """The request payload for an admin resetting a user's password."""
+
+    # Disallow payloads that contain fields other than the ones defined here.
+    model_config = ConfigDict(extra="forbid")
+
+    # The admin submitting the request must specify the user by its username.
+    username: str = Field(
+        ...,
+        min_length=1,
+        description="The username of the user whose password you want to reset.",
+        examples=["jean@example.com"],
+    )
+
+    # The admin must specify the user's new (future) password.
+    new_password: PasswordStr = Field(
+        ...,
+        min_length=8,
+        description="The new password for the user.",
+        examples=["new_password_42!"],
+    )
 
 
 def get_user(mdb, username: str) -> Optional[UserInDB]:
@@ -61,16 +113,16 @@ def authenticate_user(mdb, username: str, password: str) -> Union[UserInDB, bool
     return user
 
 
-async def get_current_user(
+async def get_current_user_and_subject_prefix(
     token: str = Depends(oauth2_scheme),
     bearer_credentials: str = Depends(bearer_scheme),
     mdb: pymongo.database.Database = Depends(get_mongo_db),
-) -> UserInDB:
+) -> tuple[UserInDB, str]:
     r"""
-    Returns a user based upon the provided token.
+    Returns a `(user, subject_prefix)` tuple based upon the provided token.
 
     If the token belongs to a site client, the returned user is an ephemeral "user"
-    whose username is the site client's `client_id`.
+    whose username is the site client's `client_id`, and `subject_prefix` is `"client:"`.
 
     Raises an exception if the token is invalid.
 
@@ -168,6 +220,22 @@ async def get_current_user(
             f"Failed to resolve token subject '{token_data.subject}' to a user."
         )
         raise invalid_subject_exception
+    return user, subject_prefix
+
+
+async def get_current_user(
+    user_and_prefix: tuple[UserInDB, str] = Depends(
+        get_current_user_and_subject_prefix
+    ),
+) -> UserInDB:
+    r"""
+    Returns a user based upon the provided token.
+
+    If the token belongs to a site client, the returned user is an ephemeral "user"
+    whose username is the site client's `client_id`.
+    """
+
+    user, _ = user_and_prefix
     return user
 
 
@@ -195,13 +263,29 @@ def get_client_user(mdb, client_id: str) -> UserInDB:
     return user
 
 
+async def get_current_active_user_and_subject_prefix(
+    user_and_prefix: tuple[UserInDB, str] = Depends(
+        get_current_user_and_subject_prefix
+    ),
+) -> tuple[UserInDB, str]:
+    r"""
+    Returns the current `(user, subject_prefix)` tuple, provided the user account is not disabled.
+    """
+
+    current_user, subject_prefix = user_and_prefix
+    if current_user.disabled:
+        raise HTTPException(status_code=400, detail="User account is disabled")
+    return current_user, subject_prefix
+
+
 async def get_current_active_user(
-    current_user: UserInDB = Depends(get_current_user),
+    user_and_prefix: tuple[UserInDB, str] = Depends(
+        get_current_active_user_and_subject_prefix
+    ),
 ) -> UserInDB:
     r"""
     Returns the current user, provided their user account is not disabled.
     """
 
-    if current_user.disabled:
-        raise HTTPException(status_code=400, detail="Inactive user")
+    current_user, _ = user_and_prefix
     return current_user
