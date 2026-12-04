@@ -1,0 +1,274 @@
+"""
+Tests targeting user password reset endpoints and password/user creation timestamps.
+"""
+
+from datetime import datetime, timedelta, timezone
+import time
+
+import pytest
+import requests
+from starlette import status
+
+from nmdc_runtime.api.core.auth import get_password_hash, verify_password
+from nmdc_runtime.api.db.mongo import get_mongo_db
+from nmdc_runtime.api.models.user import UserIn, UserInDB
+from nmdc_runtime.site.resources import RuntimeApiUserClient
+
+
+def _as_utc(dt: datetime) -> datetime:
+    """Normalize a MongoDB-returned datetime (naive UTC) to timezone-aware UTC."""
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+@pytest.fixture()
+def managed_test_user():
+    """Creates a dedicated test user without timestamp fields and cleans it up afterward."""
+    mdb = get_mongo_db()
+    username = "__test_password_reset_user"
+    initial_password = "InitialPassword123!"
+    mdb.users.delete_one({"username": username})
+    mdb.users.insert_one(
+        UserInDB(
+            username=username,
+            email="test_reset@example.org",
+            full_name="Test Reset User",
+            hashed_password=get_password_hash(initial_password),
+            site_admin=["testsite"],
+            disabled=False,
+        ).model_dump(exclude_unset=True)
+    )
+
+    yield {
+        "username": username,
+        "password": initial_password,
+    }
+
+    mdb.users.delete_one({"username": username})
+
+
+def test_self_service_password_reset_requires_authentication(base_url):
+    response = requests.patch(
+        f"{base_url}/users/me/password",
+        json={"new_password": "NewPassword123!"},
+    )
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_self_service_password_reset_rejects_site_client(api_site_client):
+    with pytest.raises(requests.exceptions.HTTPError) as exc_info:
+        api_site_client.request(
+            "PATCH",
+            "/users/me/password",
+            {"new_password": "NewPassword123!"},
+        )
+    assert exc_info.value.response.status_code == status.HTTP_403_FORBIDDEN
+
+
+def test_self_service_password_reset_rejects_disabled_user(base_url, managed_test_user):
+    mdb = get_mongo_db()
+    client = RuntimeApiUserClient(base_url=base_url, **managed_test_user)
+    client.ensure_token()
+
+    mdb.users.update_one(
+        {"username": managed_test_user["username"]},
+        {"$set": {"disabled": True}},
+    )
+
+    with pytest.raises(requests.exceptions.HTTPError) as exc_info:
+        client.request(
+            "PATCH",
+            "/users/me/password",
+            {"new_password": "NewPassword123!"},
+        )
+    assert exc_info.value.response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+def test_self_service_password_reset_validation_errors(base_url, managed_test_user):
+    client = RuntimeApiUserClient(base_url=base_url, **managed_test_user)
+
+    # Password shorter than min_length (8) -> 422.
+    with pytest.raises(requests.exceptions.HTTPError) as exc_info:
+        client.request(
+            "PATCH",
+            "/users/me/password",
+            {"new_password": "2short!"},
+        )
+    assert exc_info.value.response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    # Extra fields forbidden -> 422.
+    with pytest.raises(requests.exceptions.HTTPError) as exc_info:
+        client.request(
+            "PATCH",
+            "/users/me/password",
+            {
+                "new_password": "NewPassword123!",
+                "extra_field": "potato",
+            },
+        )
+    assert exc_info.value.response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_self_service_password_reset_success_and_timestamp(base_url, managed_test_user):
+    mdb = get_mongo_db()
+    username = managed_test_user["username"]
+    password_initial = managed_test_user["password"]
+
+    user_initial: dict = mdb.users.find_one({"username": username})
+    assert "password_updated_at" not in user_initial
+
+    client = RuntimeApiUserClient(base_url=base_url, **managed_test_user)
+    timestamp_initial = datetime.now(timezone.utc) - timedelta(seconds=1)
+    replacement_password = "FirstNewPassword123!"
+    response = client.request(
+        "PATCH",
+        "/users/me/password",
+        {"new_password": replacement_password},  # different from old one
+    )
+    timestamp_after_reset = datetime.now(timezone.utc) + timedelta(seconds=1)
+    assert response.status_code == status.HTTP_200_OK
+
+    user_final: dict = mdb.users.find_one({"username": username})
+    assert user_final["email"] == user_initial["email"]
+    assert user_final["full_name"] == user_initial["full_name"]
+    assert user_final["site_admin"] == user_initial["site_admin"]
+    assert verify_password(replacement_password, user_final["hashed_password"])
+    assert not verify_password(password_initial, user_final["hashed_password"])
+
+    password_updated_at = user_final["password_updated_at"]
+    assert isinstance(password_updated_at, datetime)
+    assert timestamp_initial <= _as_utc(password_updated_at) <= timestamp_after_reset
+
+    # Confirm that the initial password can no longer be used to obtain a token.
+    token_response_using_old_password = requests.post(
+        f"{base_url}/token",
+        data={
+            "grant_type": "password",
+            "username": username,
+            "password": password_initial,
+        },
+    )
+    assert token_response_using_old_password.status_code == status.HTTP_401_UNAUTHORIZED
+
+    # Confirm that the new password can be used to obtain a token.
+    token_response_using_new_password = requests.post(
+        f"{base_url}/token",
+        data={
+            "grant_type": "password",
+            "username": username,
+            "password": replacement_password,
+        },
+    )
+    assert token_response_using_new_password.status_code == status.HTTP_200_OK
+
+
+def test_admin_password_reset_forbids_unauthenticated_and_non_admin(
+    base_url, api_user_client, managed_test_user
+):
+    response = requests.patch(
+        f"{base_url}/admin/users/password",
+        json={
+            "username": managed_test_user["username"],
+            "new_password": "AdminSetPassword123!",
+        },
+    )
+    assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+    with pytest.raises(requests.exceptions.HTTPError) as exc_info:
+        api_user_client.request(
+            "PATCH",
+            "/admin/users/password",
+            {
+                "username": managed_test_user["username"],
+                "new_password": "AdminSetPassword123!",
+            },
+        )
+    assert exc_info.value.response.status_code == status.HTTP_403_FORBIDDEN
+
+
+def test_admin_password_reset_validation_and_not_found(
+    api_admin_user_client, managed_test_user
+):
+    mdb = get_mongo_db()
+    nonexistent_username = "__nonexistent_user_for_password_reset"
+    mdb.users.delete_one({"username": nonexistent_username})
+
+    with pytest.raises(requests.exceptions.HTTPError) as exc_info:
+        api_admin_user_client.request(
+            "PATCH",
+            "/admin/users/password",
+            {
+                "username": nonexistent_username,
+                "new_password": "AdminSetPassword123!",
+            },
+        )
+    assert exc_info.value.response.status_code == status.HTTP_404_NOT_FOUND
+    assert mdb.users.count_documents({"username": nonexistent_username}) == 0
+
+    with pytest.raises(requests.exceptions.HTTPError) as exc_info:
+        api_admin_user_client.request(
+            "PATCH",
+            "/admin/users/password",
+            {
+                "username": managed_test_user["username"],
+                "new_password": "2short!",
+            },
+        )
+    assert exc_info.value.response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    with pytest.raises(requests.exceptions.HTTPError) as exc_info:
+        api_admin_user_client.request(
+            "PATCH",
+            "/admin/users/password",
+            {
+                "username": managed_test_user["username"],
+                "new_password": "AdminSetPassword123!",
+                "other_field": "potato",
+            },
+        )
+    assert exc_info.value.response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def test_admin_password_reset_success_and_timestamp(
+    base_url, api_admin_user_client, managed_test_user
+):
+    mdb = get_mongo_db()
+    username = managed_test_user["username"]
+    password_initial = managed_test_user["password"]
+
+    user_initial: dict = mdb.users.find_one({"username": username})
+    assert "password_updated_at" not in user_initial
+
+    timestamp_initial = datetime.now(timezone.utc) - timedelta(seconds=1)
+    replacement_password = "AdminResetPassword123!"
+    response = api_admin_user_client.request(
+        "PATCH",
+        "/admin/users/password",
+        {
+            "username": username,
+            "new_password": replacement_password,
+        },
+    )
+    timestamp_after_reset = datetime.now(timezone.utc) + timedelta(seconds=1)
+    assert response.status_code == status.HTTP_200_OK
+
+    user_final: dict = mdb.users.find_one({"username": username})
+    assert user_final["email"] == user_initial["email"]
+    assert user_final["full_name"] == user_initial["full_name"]
+    assert user_final["site_admin"] == user_initial["site_admin"]
+    assert verify_password(replacement_password, user_final["hashed_password"])
+    assert not verify_password(password_initial, user_final["hashed_password"])
+
+    password_updated_at = user_final["password_updated_at"]
+    assert isinstance(password_updated_at, datetime)
+    assert timestamp_initial <= _as_utc(password_updated_at) <= timestamp_after_reset
+
+    # Confirm that the new password can be used to obtain a token.
+    token_response_using_new_password = requests.post(
+        f"{base_url}/token",
+        data={
+            "grant_type": "password",
+            "username": username,
+            "password": replacement_password,
+        },
+    )
+    assert token_response_using_new_password.status_code == status.HTTP_200_OK
