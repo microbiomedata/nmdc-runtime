@@ -64,6 +64,37 @@ def test_self_service_password_reset_rejects_site_client(api_site_client):
     assert exc_info.value.response.status_code == status.HTTP_403_FORBIDDEN
 
 
+def test_self_service_password_reset_rejects_site_client_even_with_matching_user_doc(
+    api_site_client,
+):
+    mdb = get_mongo_db()
+    site_client_id = api_site_client.client_id
+    initial_hashed_password = get_password_hash("UserPassword123!")
+    mdb.users.delete_one({"username": site_client_id})
+    mdb.users.insert_one(
+        UserInDB(
+            username=site_client_id,
+            hashed_password=initial_hashed_password,
+            disabled=False,
+        ).model_dump(exclude_unset=True)
+    )
+
+    try:
+        with pytest.raises(requests.exceptions.HTTPError) as exc_info:
+            api_site_client.request(
+                "PATCH",
+                "/users/me/password",
+                {"new_password": "NewPassword123!"},
+            )
+        assert exc_info.value.response.status_code == status.HTTP_403_FORBIDDEN
+
+        user_doc: dict = mdb.users.find_one({"username": site_client_id})
+        assert user_doc["hashed_password"] == initial_hashed_password
+        assert "password_updated_at" not in user_doc
+    finally:
+        mdb.users.delete_one({"username": site_client_id})
+
+
 def test_self_service_password_reset_rejects_disabled_user(base_url, managed_test_user):
     mdb = get_mongo_db()
     client = RuntimeApiUserClient(base_url=base_url, **managed_test_user)

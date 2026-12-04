@@ -102,16 +102,16 @@ def authenticate_user(mdb, username: str, password: str) -> Union[UserInDB, bool
     return user
 
 
-async def get_current_user(
+async def get_current_user_and_subject_prefix(
     token: str = Depends(oauth2_scheme),
     bearer_credentials: str = Depends(bearer_scheme),
     mdb: pymongo.database.Database = Depends(get_mongo_db),
-) -> UserInDB:
+) -> tuple[UserInDB, str]:
     r"""
-    Returns a user based upon the provided token.
+    Returns a `(user, subject_prefix)` tuple based upon the provided token.
 
     If the token belongs to a site client, the returned user is an ephemeral "user"
-    whose username is the site client's `client_id`.
+    whose username is the site client's `client_id`, and `subject_prefix` is `"client:"`.
 
     Raises an exception if the token is invalid.
 
@@ -209,6 +209,22 @@ async def get_current_user(
             f"Failed to resolve token subject '{token_data.subject}' to a user."
         )
         raise invalid_subject_exception
+    return user, subject_prefix
+
+
+async def get_current_user(
+    user_and_prefix: tuple[UserInDB, str] = Depends(
+        get_current_user_and_subject_prefix
+    ),
+) -> UserInDB:
+    r"""
+    Returns a user based upon the provided token.
+
+    If the token belongs to a site client, the returned user is an ephemeral "user"
+    whose username is the site client's `client_id`.
+    """
+
+    user, _ = user_and_prefix
     return user
 
 
@@ -236,13 +252,29 @@ def get_client_user(mdb, client_id: str) -> UserInDB:
     return user
 
 
+async def get_current_active_user_and_subject_prefix(
+    user_and_prefix: tuple[UserInDB, str] = Depends(
+        get_current_user_and_subject_prefix
+    ),
+) -> tuple[UserInDB, str]:
+    r"""
+    Returns the current `(user, subject_prefix)` tuple, provided the user account is not disabled.
+    """
+
+    current_user, subject_prefix = user_and_prefix
+    if current_user.disabled:
+        raise HTTPException(status_code=400, detail="User account is disabled")
+    return current_user, subject_prefix
+
+
 async def get_current_active_user(
-    current_user: UserInDB = Depends(get_current_user),
+    user_and_prefix: tuple[UserInDB, str] = Depends(
+        get_current_active_user_and_subject_prefix
+    ),
 ) -> UserInDB:
     r"""
     Returns the current user, provided their user account is not disabled.
     """
 
-    if current_user.disabled:
-        raise HTTPException(status_code=400, detail="Inactive user")
+    current_user, _ = user_and_prefix
     return current_user

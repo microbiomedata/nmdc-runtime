@@ -34,6 +34,7 @@ from nmdc_runtime.api.models.user import (
     authenticate_user,
     User,
     get_current_active_user,
+    get_current_active_user_and_subject_prefix,
 )
 from nmdc_runtime.config import (
     ORCID_BASE_URL,
@@ -221,11 +222,16 @@ def _update_user_password(
 )
 def reset_my_password(
     body: UserPasswordResetIn,
-    current_user: UserInDB = Depends(get_current_active_user),
+    current_user_and_prefix: tuple[UserInDB, str] = Depends(
+        get_current_active_user_and_subject_prefix
+    ),
     mdb: pymongo.database.Database = Depends(get_mongo_db),
 ):
-    # Note: Site client tokens resolve to an ephemeral `UserInDB` not stored in the `users` collection.
-    if mdb.users.count_documents({"username": current_user.username}, limit=1) == 0:
+    # Note: Site clients and users are stored in two different collections, and there is nothing
+    #       preventing a user from being given the same name as a site client. So, here, we
+    #       ensure that we're dealing with a normal user.
+    current_user, subject_prefix = current_user_and_prefix
+    if subject_prefix != "user:":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Site clients cannot use this API endpoint to reset their passwords.",
