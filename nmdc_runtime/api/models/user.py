@@ -1,10 +1,11 @@
 import logging
+from datetime import datetime
 from typing import List, Optional, Union
 
 import pymongo.database
 from fastapi import Depends, HTTPException, status
 from jose import jwt
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from jose.exceptions import ExpiredSignatureError, JWTClaimsError, JWTError
 
 from nmdc_runtime.api.core.auth import (
@@ -36,6 +37,46 @@ class UserIn(User):
 
 class UserInDB(User):
     hashed_password: str
+    user_created_at: Optional[datetime] = None
+    password_updated_at: Optional[datetime] = None
+
+
+class UserPasswordResetIn(BaseModel):
+    """The request payload for a user resetting their own password."""
+
+    # Disallow payloads that contain fields other than the ones defined here.
+    model_config = ConfigDict(extra="forbid")
+
+    # The user submitting the request must specify its new (future) password.
+    new_password: str = Field(
+        ...,
+        min_length=8,
+        description="The new password for your account.",
+        examples=["new_password_42!"],
+    )
+
+
+class AdminUserPasswordResetIn(BaseModel):
+    """The request payload for an admin resetting a user's password."""
+
+    # Disallow payloads that contain fields other than the ones defined here.
+    model_config = ConfigDict(extra="forbid")
+
+    # The admin submitting the request must specify the user by its username.
+    username: str = Field(
+        ...,
+        min_length=1,
+        description="The username of the user whose password you want to reset.",
+        examples=["jean@example.com"],
+    )
+
+    # The admin must specify the user's new (future) password.
+    new_password: str = Field(
+        ...,
+        min_length=8,
+        description="The new password for the user.",
+        examples=["new_password_42!"],
+    )
 
 
 def get_user(mdb, username: str) -> Optional[UserInDB]:

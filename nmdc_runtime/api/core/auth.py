@@ -92,9 +92,43 @@ def verify_password(plain_password, hashed_password):
     return pwd_context.verify(plain_password, hashed_password)
 
 
-def get_password_hash(password):
+def get_password_hash(password) -> str:
     """
-    TODO: Document this function.
+    Convert a plain-text password (or secret) into a one-way cryptographic hash for storage.
+
+    Instead of storing plain-text passwords in the database, authentication systems store
+    hashes (derived from the plain-text passwords using one-way functions) so the original
+    password cannot be read if the database is exposed.
+    
+    In our case, we go further and add a salt string (i.e. a random string) to the password before
+    we generate a hash from it, and we use a different salt string every time we generate a hash,
+    even for the same plain-text password. We get this for free because we use `bcrypt`.
+
+    Docs: https://en.wikipedia.org/wiki/Salt_%28cryptography%29
+
+    The string returned by this function will have the following format:
+    ```
+    $2b$<cost>$<22_character_salt><31_character_checksum>
+    ```
+
+    >>> h1 = get_password_hash("example_password")
+    >>> isinstance(h1, str)
+    True
+    >>> h1 != get_password_hash("example_password")  # they differ due to the salting
+    True
+    >>> len(h1)
+    60
+    >>> segments = h1.split("$")
+    >>> len(segments)
+    4
+    >>> segments[0] == ""
+    True
+    >>> segments[1] == "2b"
+    True
+    >>> segments[2] == "12"
+    True
+    >>> len(segments[3]) == 22 + 31
+    True
     """
 
     return pwd_context.hash(password)

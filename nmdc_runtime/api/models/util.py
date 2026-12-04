@@ -298,6 +298,11 @@ entity_attributes_to_index = {
     "jobs": {
         "config.activity_id",
     },
+    # Note: The `users` collection is not described by the NMDC schema.
+    "users": {
+        "user_created_at",
+        "password_updated_at",
+    },
 }
 
 
