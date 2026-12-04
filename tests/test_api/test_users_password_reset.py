@@ -350,3 +350,69 @@ def test_admin_password_reset_success_and_timestamp(
         },
     )
     assert token_response_using_new_password.status_code == status.HTTP_200_OK
+
+
+def test_create_and_update_user_reject_passwords_exceeding_72_utf8_bytes(
+    api_admin_user_client, managed_test_user
+):
+    mdb = get_mongo_db()
+    new_username = "__test_user_72_byte_limit"
+    mdb.users.delete_one({"username": new_username})
+
+    try:
+        # `POST /users` rejects passwords > 72 UTF-8 bytes with 422 and creates nothing.
+        #
+        # Note: Here, we're building a tuple containing four invalid passwords. As a reminder,
+        #       Unicode characters can take anywhere from 1 to 4 bytes to store.
+        #
+        for invalid_password in ("a" * 73, "é" * 37, "€" * 25, "🥔" * 19):
+            with pytest.raises(requests.exceptions.HTTPError) as exc_info:
+                api_admin_user_client.request(
+                    "POST",
+                    "/users",
+                    {"username": new_username, "password": invalid_password},
+                )
+            assert (
+                exc_info.value.response.status_code
+                == status.HTTP_422_UNPROCESSABLE_CONTENT
+            )
+            assert mdb.users.count_documents({"username": new_username}) == 0
+
+        # `POST /users` accepts a password at the exact 72 UTF-8 byte boundary.
+        create_response = api_admin_user_client.request(
+            "POST",
+            "/users",
+            {"username": new_username, "password": "é" * 36},
+        )
+        assert create_response.status_code == status.HTTP_201_CREATED
+
+        # `PUT /users` rejects passwords > 72 UTF-8 bytes and leaves user untouched.
+        existing_username = managed_test_user["username"]
+        user_before: dict = mdb.users.find_one({"username": existing_username})
+        for invalid_password in ("a" * 73, "é" * 37, "€" * 25, "🥔" * 19):
+            with pytest.raises(requests.exceptions.HTTPError) as exc_info:
+                api_admin_user_client.request(
+                    "PUT",
+                    "/users",
+                    {
+                        "username": existing_username,
+                        "password": invalid_password,
+                    },
+                )
+            assert (
+                exc_info.value.response.status_code
+                == status.HTTP_422_UNPROCESSABLE_CONTENT
+            )
+            user_after: dict = mdb.users.find_one({"username": existing_username})
+            assert user_after["hashed_password"] == user_before["hashed_password"]
+            assert "password_updated_at" not in user_after
+
+        # `PUT /users` accepts a password at the exact 72 UTF-8 byte boundary.
+        update_response = api_admin_user_client.request(
+            "PUT",
+            "/users",
+            {"username": existing_username, "password": "é" * 36},
+        )
+        assert update_response.status_code == status.HTTP_200_OK
+    finally:
+        mdb.users.delete_one({"username": new_username})

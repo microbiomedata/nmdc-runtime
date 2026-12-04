@@ -31,10 +31,6 @@ class User(BaseModel):
     disabled: Optional[bool] = False
 
 
-class UserIn(User):
-    password: str
-
-
 class UserInDB(User):
     hashed_password: str
     user_created_at: Optional[datetime] = None
@@ -50,6 +46,10 @@ def validate_password_utf8_byte_length(password: str) -> str:
 
 # Docs: https://pydantic.dev/docs/validation/latest/concepts/validators/#field-after-validator
 PasswordStr = Annotated[str, AfterValidator(validate_password_utf8_byte_length)]
+
+
+class UserIn(User):
+    password: PasswordStr
 
 
 class UserPasswordResetIn(BaseModel):
