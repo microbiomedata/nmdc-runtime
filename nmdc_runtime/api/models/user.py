@@ -35,6 +35,19 @@ class UserInDB(User):
     hashed_password: str
     user_created_at: Optional[datetime] = None
     password_updated_at: Optional[datetime] = None
+    last_authenticated_at: Optional[datetime] = None
+
+
+class TimestampedUser(User):
+    """A user record that includes event timestamps designed for administrative use.
+
+    In addition to the fields of a `User`, this model includes timestamps that
+    administrators can use to audit account usage.
+    """
+
+    user_created_at: Optional[datetime] = None
+    password_updated_at: Optional[datetime] = None
+    last_authenticated_at: Optional[datetime] = None
 
 
 def validate_password_utf8_byte_length(password: str) -> str:

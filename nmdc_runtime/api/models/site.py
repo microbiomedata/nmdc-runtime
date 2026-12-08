@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime
 from typing import List, Optional
 
 import pymongo.database
@@ -28,6 +29,7 @@ class Site(BaseModel):
 class SiteClientInDB(BaseModel):
     id: str
     hashed_secret: str
+    last_authenticated_at: Optional[datetime] = None
 
 
 class SiteInDB(Site):
