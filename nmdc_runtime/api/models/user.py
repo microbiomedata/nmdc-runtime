@@ -35,7 +35,7 @@ class UserInDB(User):
     hashed_password: str
     user_created_at: Optional[datetime] = None
     password_updated_at: Optional[datetime] = None
-    last_authenticated_at: Optional[datetime] = None
+    token_issued_at: Optional[datetime] = None
 
 
 class TimestampedUser(User):
@@ -47,7 +47,7 @@ class TimestampedUser(User):
 
     user_created_at: Optional[datetime] = None
     password_updated_at: Optional[datetime] = None
-    last_authenticated_at: Optional[datetime] = None
+    token_issued_at: Optional[datetime] = None
 
 
 def validate_password_utf8_byte_length(password: str) -> str:

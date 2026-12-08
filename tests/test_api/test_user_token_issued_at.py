@@ -1,6 +1,6 @@
 """
-Tests targeting the last-authentication timestamp that the Runtime records
-whenever a user (or site client) authenticates successfully via `POST /token`.
+Tests targeting the token-issuance timestamp that the Runtime records
+whenever a user (or site client) obtains an access token via `POST /token`.
 """
 
 import time
@@ -50,14 +50,14 @@ def _login_as_site_client(base_url: str, client_id: str, client_secret: str):
 def managed_test_user():
     """Creates a dedicated test user and cleans it up afterward."""
     mdb = get_mongo_db()
-    username = "__test_last_authenticated_user"
+    username = "__test_token_issued_user"
     password = "SomePassword123!"
     mdb.users.delete_one({"username": username})
     mdb.users.insert_one(
         UserInDB(
             username=username,
-            email="test_last_authenticated@example.org",
-            full_name="Test Last-Authenticated User",
+            email="test_token_issued@example.org",
+            full_name="Test Token-Issued User",
             hashed_password=get_password_hash(password),
             disabled=False,
         ).model_dump(exclude_unset=True)
@@ -75,7 +75,7 @@ def managed_test_user():
 def managed_test_site_client():
     """Creates a dedicated site with one client, and cleans up afterward."""
     mdb = get_mongo_db()
-    site_id = "__test_last_authenticated_site"
+    site_id = "__test_token_issued_site"
     client_id = f"{site_id}-client"
     client_secret = generate_secret()
     mdb.sites.delete_one({"id": site_id})
@@ -100,7 +100,7 @@ def managed_test_site_client():
     mdb.sites.delete_one({"id": site_id})
 
 
-def test_successful_login_records_last_authenticated_at(base_url, managed_test_user):
+def test_successful_login_records_token_issued_at(base_url, managed_test_user):
     mdb = get_mongo_db()
     username = managed_test_user["username"]
 
@@ -110,17 +110,17 @@ def test_successful_login_records_last_authenticated_at(base_url, managed_test_u
 
     assert response.status_code == status.HTTP_200_OK
     user: dict = mdb.users.find_one({"username": username})
-    assert "last_authenticated_at" in user
-    assert timestamp_before <= _as_utc(user["last_authenticated_at"]) <= timestamp_after
+    assert "token_issued_at" in user
+    assert timestamp_before <= _as_utc(user["token_issued_at"]) <= timestamp_after
 
 
-def test_subsequent_login_updates_last_authenticated_at(base_url, managed_test_user):
+def test_subsequent_login_updates_token_issued_at(base_url, managed_test_user):
     mdb = get_mongo_db()
     username = managed_test_user["username"]
 
     _login_as_user(base_url, username, managed_test_user["password"])
     first_login_at = _as_utc(
-        mdb.users.find_one({"username": username})["last_authenticated_at"]
+        mdb.users.find_one({"username": username})["token_issued_at"]
     )
 
     # Give the clock time to advance past the millisecond precision of a BSON datetime.
@@ -128,13 +128,13 @@ def test_subsequent_login_updates_last_authenticated_at(base_url, managed_test_u
 
     _login_as_user(base_url, username, managed_test_user["password"])
     second_login_at = _as_utc(
-        mdb.users.find_one({"username": username})["last_authenticated_at"]
+        mdb.users.find_one({"username": username})["token_issued_at"]
     )
 
     assert second_login_at > first_login_at
 
 
-def test_failed_login_does_not_record_last_authenticated_at(
+def test_failed_login_does_not_record_token_issued_at(
     base_url, managed_test_user
 ):
     mdb = get_mongo_db()
@@ -146,10 +146,10 @@ def test_failed_login_does_not_record_last_authenticated_at(
 
     # Reminder: This user is a test fixture and it gets deleted and recreated between tests.
     user: dict = mdb.users.find_one({"username": username})
-    assert "last_authenticated_at" not in user
+    assert "token_issued_at" not in user
 
 
-def test_successful_site_client_login_records_last_authenticated_at(
+def test_successful_site_client_login_records_token_issued_at(
     base_url, managed_test_site_client
 ):
     mdb = get_mongo_db()
@@ -164,11 +164,11 @@ def test_successful_site_client_login_records_last_authenticated_at(
     assert response.status_code == status.HTTP_200_OK
     site: dict = mdb.sites.find_one({"clients.id": client_id})
     client = next(c for c in site["clients"] if c["id"] == client_id)
-    assert "last_authenticated_at" in client
-    assert timestamp_before <= _as_utc(client["last_authenticated_at"]) <= timestamp_after
+    assert "token_issued_at" in client
+    assert timestamp_before <= _as_utc(client["token_issued_at"]) <= timestamp_after
 
 
-def test_admin_user_list_includes_last_authenticated_at(
+def test_admin_user_list_includes_token_issued_at(
     base_url, api_admin_user_client, managed_test_user
 ):
     username = managed_test_user["username"]
@@ -178,4 +178,4 @@ def test_admin_user_list_includes_last_authenticated_at(
     assert rv.status_code == status.HTTP_200_OK
     users_in_response = rv.json()
     user = next(u for u in users_in_response if u["username"] == username)
-    assert user["last_authenticated_at"] is not None
+    assert user["token_issued_at"] is not None

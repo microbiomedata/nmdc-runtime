@@ -29,7 +29,7 @@ class Site(BaseModel):
 class SiteClientInDB(BaseModel):
     id: str
     hashed_secret: str
-    last_authenticated_at: Optional[datetime] = None
+    token_issued_at: Optional[datetime] = None
 
 
 class SiteInDB(Site):

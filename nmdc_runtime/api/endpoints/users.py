@@ -82,41 +82,40 @@ async def get_orcid_jwt(user_id_token: Annotated[str | None, Cookie()] = None):
         return PlainTextResponse(content="No ORCiD cookie found. Did you log in?")
 
 
-def _record_user_authentication(mdb: pymongo.database.Database, username: str) -> None:
+def _record_user_token_issuance(mdb: pymongo.database.Database, username: str) -> None:
     """
-    Records the time at which the specified user most recently authenticated
-    (i.e., logged in) successfully. Administrators can use this timestamp to
-    audit account usage.
+    Records the time at which an access token was most recently issued to the
+    specified user. Administrators can use this timestamp to audit account usage.
     """
     # Note: We use `$max` instead of `$set` so that we are always writing the latest timestamp we
-    #       have. This comes into play when a user has multiple login attempts in flight at the
+    #       have. This comes into play when a user has multiple token requests in flight at the
     #       same time, and the one that generated a later timestamp finishes first, and the one
     #       that generated an earlier timestamp finishes second. Unlikely (I think), but possible.
     # Docs: https://oneuptime.com/blog/post/2026-03-31-mongodb-how-to-use-max-to-update-a-field-only-if-the-new-value-is-hi/view#using-max-with-dates
     result = mdb.users.update_one(
         {"username": username},
-        {"$max": {"last_authenticated_at": now()}},
+        {"$max": {"token_issued_at": now()}},
     )
     if result.matched_count == 0:
         logger.warning(
-            f"Unable to record authentication for user '{username}': user not found."
+            f"Unable to record token issuance for user '{username}': user not found."
         )
 
 
-def _record_site_client_authentication(
+def _record_site_client_token_issuance(
     mdb: pymongo.database.Database, client_id: str
 ) -> None:
     """
-    Records the time at which the specified site client most recently authenticated
-    (i.e., logged in) successfully.
+    Records the time at which an access token was most recently issued to the
+    specified site client.
     """
     result = mdb.sites.update_one(
         {"clients.id": client_id},
-        {"$max": {"clients.$.last_authenticated_at": now()}},
+        {"$max": {"clients.$.token_issued_at": now()}},
     )
     if result.matched_count == 0:
         logger.warning(
-            f"Unable to record authentication for site client '{client_id}':"
+            f"Unable to record token issuance for site client '{client_id}':"
             " client not found."
         )
 
@@ -134,7 +133,7 @@ async def login_for_access_token(
                 detail="Incorrect username or password",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        _record_user_authentication(mdb, user.username)
+        _record_user_token_issuance(mdb, user.username)
         access_token_expires = timedelta(**ACCESS_TOKEN_EXPIRES.model_dump())
         access_token = create_access_token(
             data={"sub": f"user:{user.username}"}, expires_delta=access_token_expires
@@ -171,7 +170,7 @@ async def login_for_access_token(
                     )
                     user = get_user(mdb, subject)
                 assert user is not None, "failed to create orcid user"
-                _record_user_authentication(mdb, user.username)
+                _record_user_token_issuance(mdb, user.username)
                 access_token_expires = timedelta(**ACCESS_TOKEN_EXPIRES.model_dump())
                 access_token = create_access_token(
                     data={"sub": f"user:{user.username}"},
@@ -190,7 +189,7 @@ async def login_for_access_token(
                     detail="Incorrect client_id or client_secret",
                     headers={"WWW-Authenticate": "Bearer"},
                 )
-            _record_site_client_authentication(mdb, form_data.client_id)
+            _record_site_client_token_issuance(mdb, form_data.client_id)
             # TODO make below an absolute time
             access_token_expires = timedelta(**ACCESS_TOKEN_EXPIRES.model_dump())
             access_token = create_access_token(
