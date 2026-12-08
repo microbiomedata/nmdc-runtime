@@ -49,7 +49,15 @@ PasswordStr = Annotated[str, AfterValidator(validate_password_utf8_byte_length)]
 
 
 class UserIn(User):
+    """Request payload for updating an existing user, requiring a password."""
+
     password: PasswordStr
+
+
+class UserUpdateIn(User):
+    """Request payload for updating an existing user, without requiring a password."""
+
+    password: Optional[PasswordStr] = None
 
 
 class UserPasswordUpdateIn(BaseModel):

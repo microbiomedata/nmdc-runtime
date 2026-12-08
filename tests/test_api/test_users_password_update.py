@@ -420,3 +420,48 @@ def test_create_and_update_user_reject_passwords_exceeding_72_utf8_bytes(
         assert update_response.status_code == status.HTTP_200_OK
     finally:
         mdb.users.delete_one({"username": new_username})
+
+
+def test_update_user_endpoint_can_disable_user_without_touching_password(
+    base_url, api_admin_user_client, managed_test_user
+):
+    """
+    This test demonstrates that the `PUT /users` endpoint can be used to enable/disable
+    a given user without necessarily modifying its password.
+    """
+
+    mdb = get_mongo_db()
+    username = managed_test_user["username"]
+    user_initial: dict = mdb.users.find_one({"username": username})
+    assert user_initial["disabled"] is False
+
+    # Submit a request to `PUT /users` that disables the user,
+    # but doesn't include the "password" field.
+    response = api_admin_user_client.request(
+        "PUT",
+        "/users",
+        {"username": username, "disabled": True},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["disabled"] is True
+
+    # Confirm that the operation didn't modify the user's password.
+    user_disabled: dict = mdb.users.find_one({"username": username})
+    assert user_disabled["disabled"] is True
+    assert user_disabled["hashed_password"] == user_initial["hashed_password"]
+    assert "password_updated_at" not in user_disabled
+    assert "password" not in user_disabled
+
+    # Submit a request to `PUT /users` that re-enables the user,
+    # and doesn't include the "password" field.
+    response = api_admin_user_client.request(
+        "PUT",
+        "/users",
+        {"username": username, "disabled": False},
+    )
+    assert response.status_code == status.HTTP_200_OK
+    user_reenabled: dict = mdb.users.find_one({"username": username})
+    assert user_reenabled["disabled"] is False
+    assert user_reenabled["hashed_password"] == user_initial["hashed_password"]
+    assert "password_updated_at" not in user_reenabled
+    assert "password" not in user_reenabled
