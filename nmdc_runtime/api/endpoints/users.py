@@ -28,6 +28,7 @@ from nmdc_runtime.api.models.user import (
     UserInDB,
     UserIn,
     UserPasswordUpdateIn,
+    UserUpdateIn,
     get_user,
 )
 from nmdc_runtime.api.models.user import (
@@ -275,28 +276,31 @@ def create_user(
     description="Update information about the user having the specified username (Admin Only)",
 )
 def update_user(
-    user_in: UserIn,
+    user_in: UserUpdateIn,
     requester: User = Depends(get_current_active_user),
     mdb: pymongo.database.Database = Depends(get_mongo_db),
 ):
     check_can_create_user(requester)
-    username = user_in.username
 
+    # Dump the validated, submitted user object (except for any password) into a dictionary.
+    user_dict = user_in.model_dump(exclude_unset=True, exclude={"password"})
+
+    # If the validated, submitted user object included a password, compute the password's hash
+    # and add _that_ (not the plain-text password that was originally submitted) to the dictionary.
     if user_in.password:
-        user_dict = UserInDB(
-            **user_in.model_dump(),
-            hashed_password=get_password_hash(
-                user_in.password
-            ),  # Store the password hash
-            password_updated_at=now(),
-        ).model_dump(exclude_unset=True)
-    else:
-        user_dict = UserIn(
-            **user_in.model_dump(),
-        ).model_dump(exclude_unset=True)
+        user_dict["hashed_password"] = get_password_hash(user_in.password)
+        user_dict["password_updated_at"] = now()
 
-    mdb.users.update_one({"username": username}, {"$set": user_dict})
-    return mdb.users.find_one({"username": user_in.username})
+    # In the `users` document having the specified username, set all of its fields
+    # so they match those of the dictionary we built above.
+    username = user_in.username
+    result = mdb.users.update_one({"username": username}, {"$set": user_dict})
+    if result.matched_count == 0:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"User '{username}' not found.",
+        )
+    return mdb.users.find_one({"username": username})
 
 
 @router.patch(
