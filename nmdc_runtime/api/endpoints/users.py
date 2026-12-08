@@ -88,9 +88,14 @@ def _record_user_authentication(mdb: pymongo.database.Database, username: str) -
     (i.e., logged in) successfully. Administrators can use this timestamp to
     audit account usage.
     """
+    # Note: We use `$max` instead of `$set` so that we are always writing the latest timestamp we
+    #       have. This comes into play when a user has multiple login attempts in flight at the
+    #       same time, and the one that generated a later timestamp finishes first, and the one
+    #       that generated an earlier timestamp finishes second. Unlikely (I think), but possible.
+    # Docs: https://oneuptime.com/blog/post/2026-03-31-mongodb-how-to-use-max-to-update-a-field-only-if-the-new-value-is-hi/view#using-max-with-dates
     result = mdb.users.update_one(
         {"username": username},
-        {"$set": {"last_authenticated_at": now()}},
+        {"$max": {"last_authenticated_at": now()}},
     )
     if result.matched_count == 0:
         logger.warning(
@@ -107,7 +112,7 @@ def _record_site_client_authentication(
     """
     result = mdb.sites.update_one(
         {"clients.id": client_id},
-        {"$set": {"clients.$.last_authenticated_at": now()}},
+        {"$max": {"clients.$.last_authenticated_at": now()}},
     )
     if result.matched_count == 0:
         logger.warning(
