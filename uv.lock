@@ -2950,7 +2950,7 @@ requires-dist = [
     { name = "linkml" },
     { name = "linkml-runtime" },
     { name = "lxml" },
-    { name = "nmdc-schema", specifier = "==11.26.0" },
+    { name = "nmdc-schema", specifier = "==11.27.0" },
     { name = "ontology-loader", specifier = "==0.5.0" },
     { name = "pandas" },
     { name = "passlib", extras = ["bcrypt"] },
@@ -2995,7 +2995,7 @@ docs = [
 
 [[package]]
 name = "nmdc-schema"
-version = "11.26.0"
+version = "11.27.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
@@ -3013,9 +3013,9 @@ dependencies = [
     { name = "requests" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c9/dc/745888920928c5fdfce096e0377318975f07d09364563e9ffee3ef83caf1/nmdc_schema-11.26.0.tar.gz", hash = "sha256:016e1a2e8068449f1a3b7c398206ad7e535f718ce32709987ecbe8a3177b31d1", size = 914079, upload-time = "2026-11-11T04:13:24.364Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e5/3c/0f14e20c71382c03ecff2846c5c2027f5b80c50fbecae7cb7ec286991887/nmdc_schema-11.27.0.tar.gz", hash = "sha256:bcd2cb786fd437c37aa58a7e7ba2b88447c73fe50510dee69d8a7ae7925817a9", size = 914119, upload-time = "2026-12-10T06:05:42.506Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/14/8e/7fc262f94f14d8fe59988525cb485c5990d67c5c28117e8fb33a720357e8/nmdc_schema-11.26.0-py3-none-any.whl", hash = "sha256:e0b3fcd9b56d097ec2a39a681696fd0e17066c392ba29bf0f17c4236d38cb1b7", size = 1008056, upload-time = "2026-11-11T04:13:22.356Z" },
+    { url = "https://files.pythonhosted.org/packages/9f/82/6b068fb0ed46b28f63fce57d6a928bf8e9846e5d6e106aeb8961d37cb35d/nmdc_schema-11.27.0-py3-none-any.whl", hash = "sha256:09af2adb80688aa149263eb42f9b17840c7a18929feacede28e418449f98296b", size = 1008515, upload-time = "2026-12-10T06:05:40.739Z" },
 ]
 
 [[package]]
@@ -4814,7 +4814,7 @@ name = "sqlalchemy"
 version = "2.0.40"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "greenlet", marker = "(python_full_version < '3.14' and platform_machine == 'AMD64') or (python_full_version < '3.14' and platform_machine == 'WIN32') or (python_full_version < '3.14' and platform_machine == 'aarch64') or (python_full_version < '3.14' and platform_machine == 'amd64') or (python_full_version < '3.14' and platform_machine == 'ppc64le') or (python_full_version < '3.14' and platform_machine == 'win32') or (python_full_version < '3.14' and platform_machine == 'x86_64')" },
+    { name = "greenlet", marker = "python_full_version < '3.14' and (platform_machine == 'AMD64' or platform_machine == 'WIN32' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'ppc64le' or platform_machine == 'win32' or platform_machine == 'x86_64')" },
     { name = "typing-extensions" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/68/c3/3f2bfa5e4dcd9938405fe2fab5b6ab94a9248a4f9536ea2fd497da20525f/sqlalchemy-2.0.40.tar.gz", hash = "sha256:d827099289c64589418ebbcaead0145cd19f4e3e8a93919a0100247af245fa00", size = 9664299, upload-time = "2025-03-27T17:52:31.876Z" }
