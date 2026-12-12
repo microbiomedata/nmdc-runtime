@@ -19,7 +19,7 @@ from nmdc_runtime.api.core.auth import (
     ORCID_JWS_VERITY_ALGORITHM,
     credentials_exception,
 )
-from nmdc_runtime.api.core.auth import get_password_hash
+from nmdc_runtime.api.core.auth import get_password_hash, verify_password
 from nmdc_runtime.api.core.util import generate_secret, now
 from nmdc_runtime.api.db.mongo import get_mongo_db
 from nmdc_runtime.api.endpoints.util import BASE_URL_EXTERNAL
@@ -282,6 +282,19 @@ def update_my_password(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Site clients cannot use this API endpoint to update their passwords.",
         )
+
+    # Require the user to submit their current password, so that someone who has obtained
+    # only the user's access token cannot change the user's password from underneath them.
+    #
+    # Note: If this were a login endpoint, we wouldn't provide such a specific error message;
+    #       however, this endpoint is only accessible to visitors that already have a token.
+    #
+    if not verify_password(body.current_password, current_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Current password is incorrect.",
+        )
+
     _update_user_password(mdb, current_user.username, body.new_password)
     return PlainTextResponse(
         content=f"Password for user '{current_user.username}' has been updated."

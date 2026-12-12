@@ -22,11 +22,13 @@ focus to the API documentation.
 ## Update your password
 
 Once logged in as a user (not as a site client), you can change your password by going to
-`PATCH /users/me/password` and clicking `Try it out`. In the request body, specify `new_password`
-(at least 8 characters and at most 72 [UTF-8](https://en.wikipedia.org/wiki/UTF-8) bytes):
+`PATCH /users/me/password` and clicking `Try it out`. In the request body, specify your
+`current_password` and your `new_password` (at least 8 characters and at most 72
+[UTF-8](https://en.wikipedia.org/wiki/UTF-8) bytes):
 
 ```json
 {
+  "current_password": "your_current_password",
   "new_password": "your_new_password"
 }
 ```

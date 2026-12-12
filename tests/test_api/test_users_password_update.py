@@ -58,7 +58,7 @@ def test_self_service_password_update_rejects_site_client(api_site_client):
         api_site_client.request(
             "PATCH",
             "/users/me/password",
-            {"new_password": "NewPassword123!"},
+            {"current_password": "OldPassword123!", "new_password": "NewPassword123!"},
         )
     assert exc_info.value.response.status_code == status.HTTP_403_FORBIDDEN
 
@@ -83,7 +83,10 @@ def test_self_service_password_update_rejects_site_client_even_with_matching_use
             api_site_client.request(
                 "PATCH",
                 "/users/me/password",
-                {"new_password": "NewPassword123!"},
+                {
+                    "current_password": "UserPassword123!",
+                    "new_password": "NewPassword123!",
+                },
             )
         assert exc_info.value.response.status_code == status.HTTP_403_FORBIDDEN
 
@@ -110,9 +113,61 @@ def test_self_service_password_update_rejects_disabled_user(
         client.request(
             "PATCH",
             "/users/me/password",
-            {"new_password": "NewPassword123!"},
+            {
+                "current_password": managed_test_user["password"],
+                "new_password": "NewPassword123!",
+            },
         )
     assert exc_info.value.response.status_code == status.HTTP_400_BAD_REQUEST
+
+
+def test_self_service_password_update_requires_current_password(
+    base_url, managed_test_user
+):
+    """
+    Tests that the endpoint rejects a request that does not include the user's
+    current password, and it does not change the user's password in that case.
+    """
+    client = RuntimeApiUserClient(base_url=base_url, **managed_test_user)
+
+    with pytest.raises(requests.exceptions.HTTPError) as exc_info:
+        client.request(
+            "PATCH",
+            "/users/me/password",
+            {"new_password": "NewPassword123!"},
+        )
+    assert exc_info.value.response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    # Confirm that the user's password was not changed.
+    mdb = get_mongo_db()
+    user: dict = mdb.users.find_one({"username": managed_test_user["username"]})
+    assert verify_password(managed_test_user["password"], user["hashed_password"])
+
+
+def test_self_service_password_update_rejects_incorrect_current_password(
+    base_url, managed_test_user
+):
+    """
+    Tests that the endpoint rejects a request that includes an incorrect current
+    password, and it does not change the user's password in that case.
+    """
+    client = RuntimeApiUserClient(base_url=base_url, **managed_test_user)
+
+    with pytest.raises(requests.exceptions.HTTPError) as exc_info:
+        client.request(
+            "PATCH",
+            "/users/me/password",
+            {
+                "current_password": "NotCurrentPassword",
+                "new_password": "NewPassword123!",
+            },
+        )
+    assert exc_info.value.response.status_code == status.HTTP_403_FORBIDDEN
+
+    # Confirm that the user's password was not changed.
+    mdb = get_mongo_db()
+    user: dict = mdb.users.find_one({"username": managed_test_user["username"]})
+    assert verify_password(managed_test_user["password"], user["hashed_password"])
 
 
 def test_self_service_password_update_validation_errors(base_url, managed_test_user):
@@ -123,7 +178,10 @@ def test_self_service_password_update_validation_errors(base_url, managed_test_u
         client.request(
             "PATCH",
             "/users/me/password",
-            {"new_password": "2short!"},
+            {
+                "current_password": managed_test_user["password"],
+                "new_password": "2short!",
+            },
         )
     assert exc_info.value.response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
@@ -135,7 +193,10 @@ def test_self_service_password_update_validation_errors(base_url, managed_test_u
             client.request(
                 "PATCH",
                 "/users/me/password",
-                {"new_password": invalid_password},
+                {
+                    "current_password": managed_test_user["password"],
+                    "new_password": invalid_password,
+                },
             )
         assert (
             exc_info.value.response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
@@ -145,7 +206,10 @@ def test_self_service_password_update_validation_errors(base_url, managed_test_u
     response = client.request(
         "PATCH",
         "/users/me/password",
-        {"new_password": "é" * 36},
+        {
+            "current_password": managed_test_user["password"],
+            "new_password": "é" * 36,
+        },
     )
     assert response.status_code == status.HTTP_200_OK
 
@@ -155,6 +219,7 @@ def test_self_service_password_update_validation_errors(base_url, managed_test_u
             "PATCH",
             "/users/me/password",
             {
+                "current_password": managed_test_user["password"],
                 "new_password": "NewPassword123!",
                 "extra_field": "potato",
             },
@@ -178,7 +243,10 @@ def test_self_service_password_update_success_and_timestamp(
     response = client.request(
         "PATCH",
         "/users/me/password",
-        {"new_password": replacement_password},  # different from old one
+        {
+            "current_password": password_initial,
+            "new_password": replacement_password,  # different from old one
+        },
     )
     timestamp_after_update = datetime.now(timezone.utc) + timedelta(seconds=1)
     assert response.status_code == status.HTTP_200_OK
