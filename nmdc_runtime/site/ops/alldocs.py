@@ -377,7 +377,7 @@ def materialize_alldocs(context: OpExecutionContext) -> int:
         for doc in mdb[coll_name].find({}, projection):
             try:
                 doc_class_uri = doc["type"]  # gets the class URI
-                doc_class_name = doc_class_uri.removeprefix("nmdc:")  # strips the leading "nmdc:"
+                doc_class_name = doc_class_uri.removeprefix("nmdc:")
             except KeyError:
                 raise Exception(
                     f"Document '{doc['id']}' in collection {coll_name} has no 'type' field!"
@@ -397,7 +397,9 @@ def materialize_alldocs(context: OpExecutionContext) -> int:
                 ancestor_class_uris_by_class_name[doc_class_name] = [
                     f"nmdc:{a}" for a in schema_view.class_ancestors(doc_class_name)
                 ]
-            new_doc["_type_and_ancestors"] = ancestor_class_uris_by_class_name[doc_class_name]
+            new_doc["_type_and_ancestors"] = ancestor_class_uris_by_class_name[
+                doc_class_name
+            ]
             # InsertOne is a pymongo representation of a mongo command.
             write_operations.append(InsertOne(new_doc))
             if len(write_operations) == BULK_WRITE_BATCH_SIZE:
