@@ -100,6 +100,11 @@ clear-db-test:
 black:
 	uv run --active --no-sync black nmdc_runtime
 
+# Check whether Python code is formatted according to `black` (without modifying files).
+# TODO: Migrate from `black` to `ruff`.
+black-check:
+	uv run --active --no-sync black --check --diff nmdc_runtime
+
 # Lint Python code using `flake8`.
 # TODO: Migrate from `flake8` to `ruff`.
 lint:
@@ -176,7 +181,7 @@ quick-blade:
 # List of Make targets that do not represent files being created.
 # Note: I think _most_ of the targets in this Makefile meet that criterion,
 #       despite them not being listed here.
-.PHONY: up-dev down-dev publish docs quick-blade
+.PHONY: up-dev down-dev publish docs quick-blade black-check
 
 # Note: The leading hyphen in each command below tells `make` to ignore whether
 #       the command fails (i.e. returns a non-zero exit code).

@@ -2,6 +2,9 @@
 # Reference: https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions
 name: Python application
 
+permissions:
+  contents: read
+
 # Note: The following events will trigger this workflow:
 #       1. Someone pushes a commit to `main` that includes changes to any of the listed files.
 #       2. Someone opens a pull request that includes changes to any of the listed files.
