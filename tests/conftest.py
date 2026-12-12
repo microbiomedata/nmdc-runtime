@@ -2,45 +2,37 @@
 This module contains `pytest` fixture definitions that `pytest` will automatically
 make available to all tests within this directory and its descendant directories.
 Reference: https://docs.pytest.org/en/stable/reference/fixtures.html#conftest-py-sharing-fixtures-across-multiple-files
+
+Note: We nest some imports within fixtures so that we don't have to execute those
+      imports unless a test relies on one of the fixtures that actually _uses_
+      the imported thing.
+
+Note: The boolean `typing.TYPE_CHECKING` is always `False` when Python runs (including when this module
+      is being imported), so the imports nested within it are only seen by static type checkers.
+      We use `from __future__ import annotations` to tell Python to consider type annotations to
+      just be plain strings, so that Python doesn't raise a `NameError` when it encounters them.
+      Docs: https://mypy.readthedocs.io/en/stable/runtime_troubles.html#typing-type-checking
 """
+from __future__ import annotations
 
 import json
-from collections import defaultdict
 import os
+from collections import defaultdict
 from functools import lru_cache
-from typing import Generator, Any
+from typing import TYPE_CHECKING, Any, Generator
 
-from nmdc_runtime.api.core.util import import_via_dotted_path
-from pymongo import MongoClient, ReplaceOne
-from pymongo.database import Database as MongoDatabase
 import pytest
 from _pytest.fixtures import FixtureRequest
-from dagster import build_op_context
-from dagster._core.execution.context.invocation import DirectOpExecutionContext
 
-from nmdc_runtime.api.db.mongo import get_mongo_db
-from nmdc_runtime.minter.adapters.repository import InMemoryIDStore
-from nmdc_runtime.minter.config import (
-    typecodes,
-    shoulders,
-    services,
-    requesters,
-    schema_classes,
-)
-from nmdc_runtime.minter.domain.model import MintingRequest, Identifier
-from nmdc_runtime.site.ops.alldocs import materialize_alldocs
-from nmdc_runtime.site.resources import (
-    mongo_resource,
-    MongoDB,
-    RuntimeApiSiteClient,
-    RuntimeApiUserClient,
-)
-from nmdc_runtime.util import (
-    get_class_name_to_collection_names_map,
-    nmdc_schema_view,
-    REPO_ROOT_DIR,
-)
-from tests.test_api.test_endpoints import ensure_test_resources
+if TYPE_CHECKING:
+    from dagster._core.execution.context.invocation import DirectOpExecutionContext
+    from pymongo.database import Database as MongoDatabase
+    from nmdc_runtime.minter.adapters.repository import InMemoryIDStore
+    from nmdc_runtime.site.resources import (
+        MongoDB,
+        RuntimeApiSiteClient,
+        RuntimeApiUserClient,
+    )
 
 
 @pytest.fixture
@@ -54,6 +46,10 @@ def base_url() -> str:
 
 @pytest.fixture
 def api_site_client() -> RuntimeApiSiteClient:
+    from nmdc_runtime.api.db.mongo import get_mongo_db
+    from nmdc_runtime.site.resources import RuntimeApiSiteClient
+    from tests.lib.resources import ensure_test_resources
+
     mdb = get_mongo_db()
     rs = ensure_test_resources(mdb)
     return RuntimeApiSiteClient(base_url=os.getenv("API_HOST"), **rs["site_client"])
@@ -61,6 +57,10 @@ def api_site_client() -> RuntimeApiSiteClient:
 
 @pytest.fixture
 def api_user_client() -> RuntimeApiUserClient:
+    from nmdc_runtime.api.db.mongo import get_mongo_db
+    from nmdc_runtime.site.resources import RuntimeApiUserClient
+    from tests.lib.resources import ensure_test_resources
+
     mdb = get_mongo_db()
     rs = ensure_test_resources(mdb)
     return RuntimeApiUserClient(base_url=os.getenv("API_HOST"), **rs["user"])
@@ -69,6 +69,7 @@ def api_user_client() -> RuntimeApiUserClient:
 @pytest.fixture()
 def api_admin_user_client(api_user_client):
     """Yields an API user client for a user having admin privileges."""
+    from nmdc_runtime.api.db.mongo import get_mongo_db
 
     mdb = get_mongo_db()
 
@@ -99,6 +100,9 @@ def api_admin_user_client(api_user_client):
 
 
 def minting_request():
+    from nmdc_runtime.minter.config import requesters, schema_classes, services
+    from nmdc_runtime.minter.domain.model import MintingRequest
+
     return MintingRequest(
         **{
             "service": services()[0],
@@ -110,6 +114,9 @@ def minting_request():
 
 
 def draft_identifier():
+    from nmdc_runtime.minter.config import shoulders, typecodes
+    from nmdc_runtime.minter.domain.model import Identifier
+
     id_ = "nmdc:bsm-11-z8x8p723"
     return Identifier(
         **{
@@ -126,6 +133,10 @@ def draft_identifier():
 
 @lru_cache
 def get_mongo_test_db() -> MongoDatabase:
+    from pymongo import MongoClient
+
+    from nmdc_runtime.api.core.util import import_via_dotted_path
+
     _client = MongoClient(
         host=os.getenv("MONGO_HOST"),
         username=os.getenv("MONGO_USERNAME"),
@@ -151,6 +162,15 @@ def get_mongo_test_db() -> MongoDatabase:
 
 @lru_cache()
 def get_test_inmemoryidstore() -> InMemoryIDStore:
+    from nmdc_runtime.minter.adapters.repository import InMemoryIDStore
+    from nmdc_runtime.minter.config import (
+        requesters,
+        schema_classes,
+        services,
+        shoulders,
+        typecodes,
+    )
+
     return InMemoryIDStore(
         services=services(),
         shoulders=shoulders(),
@@ -172,6 +192,10 @@ def client_config():
 
 @pytest.fixture
 def op_context(client_config):
+    from dagster import build_op_context
+
+    from nmdc_runtime.site.resources import mongo_resource
+
     return build_op_context(
         resources={"mongo": mongo_resource.configured(client_config)}
     )
@@ -257,6 +281,14 @@ def docs_1ea_bsm_sty_omprc_wfmgan_dobj():
 def seeded_db(
     request: FixtureRequest, op_context: DirectOpExecutionContext
 ) -> Generator[MongoDatabase, Any, None]:
+    from pymongo import ReplaceOne
+
+    from nmdc_runtime.site.ops.alldocs import materialize_alldocs
+    from nmdc_runtime.util import (
+        get_class_name_to_collection_names_map,
+        nmdc_schema_view,
+    )
+
     seed_docs = request.getfixturevalue(request.param)
     mongo: MongoDB = op_context.resources.mongo
     class_name_to_collection_names_map = get_class_name_to_collection_names_map(
@@ -300,6 +332,8 @@ def seeded_db(
 
 @pytest.fixture
 def docs_for_seeded_db_for_changesheet_study_update():
+    from nmdc_runtime.util import REPO_ROOT_DIR
+
     # alternative: `return Faker().generate_studies(1, id="nmdc:sty-11-pzmd0x14")`
     with open(
         REPO_ROOT_DIR.joinpath("tests", "files", f"nmdc_sty-11-pzmd0x14.json")

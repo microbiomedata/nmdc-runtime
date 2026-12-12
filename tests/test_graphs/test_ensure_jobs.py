@@ -3,13 +3,12 @@ import re
 import pytest
 from toolz import merge
 
-from nmdc_runtime.api.core.metadata import load_changesheet
 from nmdc_runtime.api.db.mongo import get_mongo_db
 from nmdc_runtime.api.endpoints.util import persist_content_and_get_drs_object
 from nmdc_runtime.api.models.metadata import ChangesheetIn
 from nmdc_runtime.site.graphs import ensure_jobs
 from nmdc_runtime.site.repository import preset_normal
-from tests.test_api.test_endpoints import ensure_test_resources
+from tests.lib.resources import ensure_test_resources
 from tests.test_api.test_metadata import TEST_DATA_DIR
 
 

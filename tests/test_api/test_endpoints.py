@@ -5,13 +5,11 @@ from urllib.parse import urlencode
 
 import pytest
 import requests
-from dagster import build_op_context
 from nmdc_runtime.config import IS_LINKED_INSTANCES_ENDPOINT_ENABLED
 from starlette import status
 from tenacity import wait_random_exponential, stop_after_attempt, retry
 from toolz import get_in, pluck
 
-from nmdc_runtime.api.core.auth import get_password_hash
 from nmdc_runtime.api.core.metadata import df_from_sheet_in, _validate_changesheet
 from nmdc_runtime.api.core.util import generate_secret, dotted_path_for
 from nmdc_runtime.api.db.mongo import get_mongo_db
@@ -19,107 +17,22 @@ from nmdc_runtime.api.endpoints.util import (
     persist_content_and_get_drs_object,
     strip_oid,
 )
-from nmdc_runtime.api.models.job import Job, JobOperationMetadata
+from nmdc_runtime.api.models.job import JobOperationMetadata
 from nmdc_runtime.api.models.metadata import ChangesheetIn
-from nmdc_runtime.api.models.site import SiteInDB, SiteClientInDB
-from nmdc_runtime.api.models.user import UserInDB, UserIn, User
+from nmdc_runtime.api.models.user import UserIn, User
 from nmdc_runtime.api.models.wfe_file_stages import WorkflowFileStagingCollectionName
-from nmdc_runtime.site.ops.alldocs import materialize_alldocs
 from nmdc_runtime.site.repository import run_config_frozen__normal_env
 from nmdc_runtime.site.resources import (
     get_mongo,
     RuntimeApiSiteClient,
-    mongo_resource,
     RuntimeApiUserClient,
 )
-from nmdc_runtime.util import REPO_ROOT_DIR, ensure_unique_id_indexes, MongoDatabase
+from nmdc_runtime.util import REPO_ROOT_DIR, MongoDatabase
 from tests.lib.faker import Faker
-
-
-def ensure_alldocs_collection_has_been_materialized(
-    force_refresh_of_alldocs: bool = False,
-):
-    r"""
-    This function can be used to ensure the "alldocs" collection has been materialized.
-
-    :param bool force_refresh_of_alldocs: Whether you want to force a refresh of the "alldocs" collection,
-                                          regardless of whether it is empty or not. By default, this function
-                                          will only refresh the "alldocs" collection if it is empty.
-    """
-    mdb = get_mongo_db()
-    ensure_unique_id_indexes(mdb)
-    # Return if `alldocs` collection has already been materialized, and caller does not want to force a refresh of it.
-    if mdb.alldocs.estimated_document_count() > 0 and not force_refresh_of_alldocs:
-        print(
-            "ensure_alldocs_collection_has_been_materialized: `alldocs` collection already materialized"
-        )
-        return
-
-    print("materializing alldocs...")
-    materialize_alldocs(
-        build_op_context(
-            resources={
-                "mongo": mongo_resource.configured(
-                    {
-                        "dbname": os.getenv("MONGO_DBNAME"),
-                        "host": os.getenv("MONGO_HOST"),
-                        "password": os.getenv("MONGO_PASSWORD"),
-                        "username": os.getenv("MONGO_USERNAME"),
-                    }
-                )
-            }
-        )
-    )
-
-
-def ensure_test_resources(mdb):
-    username = "testuser"
-    password = generate_secret()
-    site_id = "testsite"
-    mdb.users.replace_one(
-        {"username": username},
-        UserInDB(
-            username=username,
-            hashed_password=get_password_hash(password),
-            site_admin=[site_id],
-        ).model_dump(exclude_unset=True),
-        upsert=True,
-    )
-
-    client_id = "testsite-testclient"
-    client_secret = generate_secret()
-    mdb.sites.replace_one(
-        {"id": site_id},
-        SiteInDB(
-            id=site_id,
-            clients=[
-                SiteClientInDB(
-                    id=client_id,
-                    hashed_secret=get_password_hash(client_secret),
-                )
-            ],
-        ).model_dump(),
-        upsert=True,
-    )
-    wf_id = "test"
-    job_id = "nmdc:fk0jb83"
-    prev_ops = {"metadata.job.id": job_id, "metadata.site_id": site_id}
-    mdb.operations.delete_many(prev_ops)
-    job = Job(**{"id": job_id, "workflow": {"id": wf_id}, "config": {}, "claims": []})
-    mdb.jobs.replace_one(
-        {"id": job_id}, job.model_dump(exclude_unset=True), upsert=True
-    )
-    mdb["minter.requesters"].replace_one({"id": site_id}, {"id": site_id}, upsert=True)
-    ensure_alldocs_collection_has_been_materialized()
-    return {
-        "site_client": {
-            "site_id": site_id,
-            "client_id": client_id,
-            "client_secret": client_secret,
-        },
-        "user": {"username": username, "password": password},
-        "job": job.model_dump(exclude_unset=True),
-    }
+from tests.lib.resources import (
+    ensure_alldocs_collection_has_been_materialized,
+    ensure_test_resources,
+)
 
 
 def test_update_operation():

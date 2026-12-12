@@ -3,10 +3,8 @@ import requests
 
 from fastapi import status
 
-from nmdc_runtime.api.db.mongo import get_mongo_db
 from nmdc_runtime.minter.config import schema_classes
 from nmdc_runtime.site.resources import RuntimeApiSiteClient
-from tests.test_api.test_endpoints import ensure_test_resources
 
 schema_class = schema_classes()[0]["id"]
 

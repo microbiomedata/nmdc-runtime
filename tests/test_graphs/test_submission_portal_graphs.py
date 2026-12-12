@@ -6,7 +6,7 @@ from nmdc_runtime.site.graphs import (
     translate_metadata_submission_to_nmdc_schema_database,
 )
 from nmdc_runtime.site.repository import resource_defs
-from tests.test_api.test_endpoints import ensure_test_resources
+from tests.lib.resources import ensure_test_resources
 
 MOCK_PORTAL_API_BASE = "http://www.example.com/nmdc-portal-api"
 MOCK_PORTAL_SUBMISSION_ID = "test-submission-id"
