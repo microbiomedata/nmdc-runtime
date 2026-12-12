@@ -25,10 +25,27 @@ dist
 /docker-compose.test.yml
 /nmdc_runtime/Dockerfile
 
-# Omit any local Python virtual environment from the image build context. The
-# image build process includes its own package download/installation step.
-/venv
-/.venv
+# Omit any local Python virtual environments and caches from the image build context.
+# The image build process includes its own package download/installation step.
+**/venv
+**/.venv
+**/__pycache__
+*.py[cod]
+**/.ruff_cache
+**/.mypy_cache
+**/.DS_Store
+.coverage*
+htmlcov
+
+# Omit directories not needed by the container images described by `./nmdc_runtime/Dockerfile`.
+#
+# Note: Keep in mind that certain things will be bind-mounted into the actual containers;
+#       but that doesn't imply we have to copy them when builing the container _images_.
+#
+/db
+/util
+/docs
+/tests/nmdcdb
 
 # Omit residual files left behind by some tests.
 /neon.db
