@@ -89,6 +89,8 @@ ENV PATH="/root/.local/bin/:$PATH"
 #       up to date. By default, `uv sync` would automatically update the lock file if necessary.
 #       Reference: https://docs.astral.sh/uv/reference/cli/#uv-sync--locked
 #
+# Docs: https://docs.astral.sh/uv/reference/settings/#link-mode
+#
 ENV VIRTUAL_ENV="/venv"
 RUN mkdir -p "${VIRTUAL_ENV}"
 COPY ./pyproject.toml /code/pyproject.toml
@@ -105,9 +107,10 @@ FROM base AS fastapi
 COPY . /code
 
 # Install the project in editable mode.
+# Note: Production dependencies (and their compiled bytecode) are inherited from the base image.
 RUN --mount=type=cache,target=/root/.cache/uv \
     cd /code && \
-    uv sync --active --no-dev --compile-bytecode --locked
+    UV_LINK_MODE=copy uv sync --active --no-dev --locked
 
 # Use Uvicorn to serve the FastAPI app on port 8000.
 #
@@ -133,9 +136,10 @@ FROM base AS dagster
 COPY . /opt/dagster/lib
 
 # Install the project in editable mode.
+# Note: Production dependencies (and their compiled bytecode) are inherited from the base image.
 RUN --mount=type=cache,target=/root/.cache/uv \
     cd /opt/dagster/lib && \
-    uv sync --active --no-dev --compile-bytecode --locked
+    UV_LINK_MODE=copy uv sync --active --no-dev --locked
 
 # Move Dagster configuration files to the place Dagster expects.
 ENV DAGSTER_HOME="/opt/dagster/dagster_home/"
@@ -159,13 +163,19 @@ ENTRYPOINT ["tini", "--", "../lib/nmdc_runtime/site/entrypoint-dagit.sh"]
 FROM base AS test
 # ────────────────────────────────────────────────────────────────────────────┘
 
+# Install development dependencies (and compile their bytecode) before copying the
+# repository contents into the image, so code edits don't invalidate this layer.
+RUN --mount=type=cache,target=/root/.cache/uv \
+    cd /code && \
+    UV_LINK_MODE=copy uv sync --active --no-install-project --compile-bytecode --locked
+
 # Copy all repository contents into image.
 COPY . /code
 
-# Install the project in editable mode, and install development dependencies.
+# Install the project in editable mode.
 RUN --mount=type=cache,target=/root/.cache/uv \
     cd /code && \
-    uv sync --active --compile-bytecode --locked
+    UV_LINK_MODE=copy uv sync --active --locked
 
 # Make `wait-for-it.sh` executable.
 RUN chmod +x /code/.docker/wait-for-it.sh

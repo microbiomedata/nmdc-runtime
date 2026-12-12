@@ -53,9 +53,15 @@ run-test:
 	docker compose --file docker-compose.test.yml exec -it test \
 		./.docker/wait-for-it.sh fastapi:8000 --strict --timeout=300 -- \
 			uv run --active --no-sync \
-				pytest --cov=nmdc_runtime \
-				       --doctest-modules \
-				       --ignore=util/load_testing \
+				pytest $(ARGS)
+
+# Re-run tests on the started `test` stack without coverage or doctests, for faster local re-testing.
+rerun-test:
+	docker compose --file docker-compose.test.yml exec -it test \
+		./.docker/wait-for-it.sh fastapi:8000 --strict --timeout=300 -- \
+			uv run --active --no-sync \
+				pytest --override-ini addopts="" \
+				       --ignore=util \
 				       --ignore=db/migrations/cli \
 				       $(ARGS)
 

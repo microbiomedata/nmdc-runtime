@@ -54,6 +54,10 @@
 
 - `docker compose run --rm --no-deps fastapi sh -c 'uv sync --active'`: Synchronize transitive dependencies after updating `pyproject.toml`.
 
+##### GitHub Actions
+
+- `gh actions-lock`: Synchronize `.github/workflows/actions.lock` after updating GitHub Actions workflows.
+
 ### Testing
 
 Test all changes that you make, unless instructed otherwise.
