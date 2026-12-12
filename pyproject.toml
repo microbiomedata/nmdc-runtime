@@ -169,3 +169,18 @@ source = "uv-dynamic-versioning"
 [tool.uv-dynamic-versioning]
 vcs = "git"
 style = "pep440"  # can use "pep440" (default) or "semver"
+
+# Configure pytest to—by default—measure code coverage, discover and run doctests in modules,
+# and ignore specific directories.
+#
+# Docs: https://docs.pytest.org/en/stable/reference/reference.html#confval-addopts
+#
+# Note: The "nmdc-migration-cli" has its own process for running its doctests.
+#
+[tool.pytest.ini_options]
+addopts = [
+    "--cov=nmdc_runtime",
+    "--doctest-modules",
+    "--ignore=util",
+    "--ignore=db/migrations/cli",
+]
