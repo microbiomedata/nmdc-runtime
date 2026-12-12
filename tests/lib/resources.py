@@ -6,6 +6,29 @@ Note: The `ensure_alldocs_collection_has_been_materialized` and `ensure_test_res
 """
 
 import os
+from functools import lru_cache
+
+
+@lru_cache(maxsize=1)
+def _get_test_credentials() -> tuple[str, str, str, str]:
+    """
+    Helper function that generates and returns user credentials and client credentials,
+    in both plain text and hashed form. Notice that the output is cached. This is so
+    tests that require user/client credentials don't have to incur the cost of performing
+    the relatively expensive "bcrypt" hashing each time they request credentials.
+    """
+
+    from nmdc_runtime.api.core.auth import get_password_hash
+    from nmdc_runtime.api.core.util import generate_secret
+
+    password = generate_secret()
+    client_secret = generate_secret()
+    return (
+        password,
+        get_password_hash(password),
+        client_secret,
+        get_password_hash(client_secret),
+    )
 
 
 def ensure_alldocs_collection_has_been_materialized(
@@ -23,7 +46,6 @@ def ensure_alldocs_collection_has_been_materialized(
 
     mdb = get_mongo_db()
     ensure_unique_id_indexes(mdb)
-
     # If the "alldocs" collection has already been materialized and the call doesn't want to force
     # it to be refreshed, return.
     if mdb.alldocs.estimated_document_count() > 0 and not force_refresh_of_alldocs:
@@ -57,27 +79,28 @@ def ensure_alldocs_collection_has_been_materialized(
 
 
 def ensure_test_resources(mdb):
-    from nmdc_runtime.api.core.auth import get_password_hash
-    from nmdc_runtime.api.core.util import generate_secret
     from nmdc_runtime.api.models.job import Job
+
+    # Import `user` before `site` to avoid the circular import in `nmdc_runtime.api.models`.
     from nmdc_runtime.api.models.user import UserInDB
     from nmdc_runtime.api.models.site import SiteClientInDB, SiteInDB
 
+    password, hashed_password, client_secret, hashed_client_secret = (
+        _get_test_credentials()
+    )
     username = "testuser"
-    password = generate_secret()
     site_id = "testsite"
     mdb.users.replace_one(
         {"username": username},
         UserInDB(
             username=username,
-            hashed_password=get_password_hash(password),
+            hashed_password=hashed_password,
             site_admin=[site_id],
         ).model_dump(exclude_unset=True),
         upsert=True,
     )
 
     client_id = "testsite-testclient"
-    client_secret = generate_secret()
     mdb.sites.replace_one(
         {"id": site_id},
         SiteInDB(
@@ -85,7 +108,7 @@ def ensure_test_resources(mdb):
             clients=[
                 SiteClientInDB(
                     id=client_id,
-                    hashed_secret=get_password_hash(client_secret),
+                    hashed_secret=hashed_client_secret,
                 )
             ],
         ).model_dump(),
