@@ -6,6 +6,8 @@ on:
       - '.github/workflows/lint.yml'
       - '**.py'
 
+permissions:
+  contents: write
 
 jobs:
   build:
