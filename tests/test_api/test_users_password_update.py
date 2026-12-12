@@ -170,6 +170,42 @@ def test_self_service_password_update_rejects_incorrect_current_password(
     assert verify_password(managed_test_user["password"], user["hashed_password"])
 
 
+def test_self_service_password_update_rejects_passlib_invalid_current_password(
+    base_url, managed_test_user
+):
+    """
+    Tests that the endpoint returns a client error (and leaves the stored password
+    unchanged) when `current_password` triggers Passlib's invalid-secret
+    exceptions (i.e. `PasswordValueError` or `PasswordSizeError`).
+    """
+    mdb = get_mongo_db()
+    username = managed_test_user["username"]
+    user_before: dict = mdb.users.find_one({"username": username})
+    client = RuntimeApiUserClient(base_url=base_url, **managed_test_user)
+
+    password_containing_null_byte = "Initial\x00Password"
+    password_being_too_long = "a" * 4097
+    for invalid_current_password in (
+        password_containing_null_byte,
+        password_being_too_long,
+    ):
+        with pytest.raises(requests.exceptions.HTTPError) as exc_info:
+            client.request(
+                "PATCH",
+                "/users/me/password",
+                {
+                    "current_password": invalid_current_password,
+                    "new_password": "NewPassword123!",
+                },
+            )
+        assert exc_info.value.response.status_code == status.HTTP_403_FORBIDDEN
+
+        # Confirm that the current password is the same as the initial password.
+        user_after: dict = mdb.users.find_one({"username": username})
+        assert user_after["hashed_password"] == user_before["hashed_password"]
+        assert "password_updated_at" not in user_after
+
+
 def test_self_service_password_update_validation_errors(base_url, managed_test_user):
     client = RuntimeApiUserClient(base_url=base_url, **managed_test_user)
 

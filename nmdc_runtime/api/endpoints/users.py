@@ -7,6 +7,7 @@ import pymongo.database
 import requests
 from fastapi import Depends, APIRouter, HTTPException, status, Cookie
 from jose import jws, JWTError
+from passlib.exc import PasswordSizeError, PasswordValueError
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, PlainTextResponse
 
@@ -289,7 +290,14 @@ def update_my_password(
     # Note: If this were a login endpoint, we wouldn't provide such a specific error message;
     #       however, this endpoint is only accessible to visitors that already have a token.
     #
-    if not verify_password(body.current_password, current_user.hashed_password):
+    try:
+        is_current_password_valid = verify_password(
+            body.current_password, current_user.hashed_password
+        )
+    except (PasswordValueError, PasswordSizeError):
+        is_current_password_valid = False
+
+    if not is_current_password_valid:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Current password is incorrect.",
