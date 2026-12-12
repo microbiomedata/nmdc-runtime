@@ -40,7 +40,7 @@ htmlcov
 # Omit directories not needed by the container images described by `./nmdc_runtime/Dockerfile`.
 #
 # Note: Keep in mind that certain things will be bind-mounted into the actual containers;
-#       but that doesn't imply we have to copy them when builing the container _images_.
+#       but that doesn't imply we have to copy them when building the container _images_.
 #
 /db
 /util
