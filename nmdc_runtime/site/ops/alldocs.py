@@ -9,14 +9,13 @@ from itertools import chain
 
 from bson import ObjectId
 from dagster import Failure, OpExecutionContext, op, In, Nothing
-from pymongo import InsertOne, UpdateOne
+from pymongo import IndexModel, InsertOne, UpdateOne
 from pymongo.collection import Collection as MongoCollection
 from pymongo.database import Database as MongoDatabase
-from refscan.lib.helpers import get_names_of_classes_in_effective_range_of_slot
 from toolz.dicttoolz import keyfilter
 
 from nmdc_runtime.util import (
-    collection_name_to_class_names,
+    get_allowed_references,
     nmdc_schema_view,
     populated_schema_collection_names_with_id_field,
 )
@@ -322,35 +321,12 @@ def materialize_alldocs(context: OpExecutionContext) -> int:
     #   For now, production use cases for materialized `alldocs` are limited to `id`-having collections.
     collection_names = populated_schema_collection_names_with_id_field(mdb)
 
-    document_class_names = set(
-        chain.from_iterable(collection_name_to_class_names.values())
-    )
-
-    cls_slot_map = {
-        cls_name: {
-            slot.name: slot for slot in schema_view.class_induced_slots(cls_name)
-        }
-        for cls_name in document_class_names
+    document_reference_ranged_slots_by_type = {
+        f"nmdc:{cls_name}": slot_names
+        for cls_name, slot_names in get_allowed_references()
+        .get_reference_field_names_by_source_class_name()
+        .items()
     }
-
-    # Any ancestor of a document class is a document-referenceable range,
-    # i.e., a valid range of a document-reference-ranged slot.
-    document_referenceable_ranges = set(
-        chain.from_iterable(
-            schema_view.class_ancestors(cls_name) for cls_name in document_class_names
-        )
-    )
-
-    document_reference_ranged_slots_by_type = defaultdict(list)
-    for cls_name, slot_map in cls_slot_map.items():
-        for slot_name, slot in slot_map.items():
-            if (
-                set(get_names_of_classes_in_effective_range_of_slot(schema_view, slot))
-                & document_referenceable_ranges
-            ):
-                document_reference_ranged_slots_by_type[f"nmdc:{cls_name}"].append(
-                    slot_name
-                )
 
     # Before we generate a temporary `_runtime.tmp.alldocs.*` collection, drop any such collections
     # left over from previous generation attempts that failed. This prevents the database from
@@ -389,31 +365,39 @@ def materialize_alldocs(context: OpExecutionContext) -> int:
         assert isinstance(name, str)
         projection[name] = 1
 
+    # Initialize a dictionary in which each key is the name of a schema class (e.g. "Biosample") and
+    # each value is a list of class URIs (e.g. "nmdc:Study") belonging to schema classes that are
+    # ancestors of the schema class indicated by that key.
+    ancestor_class_uris_by_class_name: dict[str, list[str]] = {}
+
     for coll_name in collection_names:
         context.log.debug(f"Reading collection: {coll_name}")
         write_operations = []
         documents_processed_counter = 0
         for doc in mdb[coll_name].find({}, projection):
             try:
-                # Keep the full type with prefix for document
-                doc_type_full = doc["type"]
-                # Remove prefix for slot lookup and ancestor lookup
-                doc_type = doc_type_full.removeprefix("nmdc:")
+                doc_class_uri = doc["type"]  # gets the class URI
+                doc_class_name = doc_class_uri.removeprefix("nmdc:")  # strips the leading "nmdc:"
             except KeyError:
                 raise Exception(
-                    f"doc {doc['id']} in collection {coll_name} has no 'type'!"
+                    f"Document '{doc['id']}' in collection {coll_name} has no 'type' field!"
                 )
-            slots_to_include = [
+
+            # Filter out (from the new document) all fields, other than the ones in this set.
+            names_of_fields_to_include = {
                 "id",
                 "type",
                 "qc_status",
-            ] + document_reference_ranged_slots_by_type[doc_type_full]
-            new_doc = keyfilter(lambda slot: slot in slots_to_include, doc)
+                *document_reference_ranged_slots_by_type.get(doc_class_uri, ()),
+            }
+            new_doc = keyfilter(lambda slot: slot in names_of_fields_to_include, doc)
 
-            # Get ancestors without the prefix, but add prefix to each one in the output
-            new_doc["_type_and_ancestors"] = [
-                f"nmdc:{a}" for a in schema_view.class_ancestors(doc_type)
-            ]
+            # Get ancestor without the prefix, but add prefix to each one in the output
+            if doc_class_name not in ancestor_class_uris_by_class_name.keys():
+                ancestor_class_uris_by_class_name[doc_class_name] = [
+                    f"nmdc:{a}" for a in schema_view.class_ancestors(doc_class_name)
+                ]
+            new_doc["_type_and_ancestors"] = ancestor_class_uris_by_class_name[doc_class_name]
             # InsertOne is a pymongo representation of a mongo command.
             write_operations.append(InsertOne(new_doc))
             if len(write_operations) == BULK_WRITE_BATCH_SIZE:
@@ -432,35 +416,40 @@ def materialize_alldocs(context: OpExecutionContext) -> int:
         f"documents to collection '{temp_alldocs_collection.name}'."
     )
 
-    # Index the newly-populated collection.
+    # Create unique index on "id" before `_add_linked_instances_to_alldocs`, since that function
+    # will be using the "id" field to find documents.
+    #
+    # Note: Although we already know we'll create additional indexes, we'll leave them off for now
+    #       so that Mongo doesn't have to keep rebuilding them while we populate those fields. We
+    #       will create them shortly afterward, though (below).
+    #
     context.log.info(
-        f"📖 Creating indexes on collection '{temp_alldocs_collection.name}'."
+        f"📖 Creating 'id' index on collection '{temp_alldocs_collection.name}'."
     )
-    # Ensure unique index on "id". Index creation here is blocking (i.e. background=False),
-    # so that `temp_alldocs_collection` will be "good to go" on renaming.
     temp_alldocs_collection.create_index("id", unique=True)
-    slots_to_index = {"_type_and_ancestors", "qc_status"} | {
-        slot
-        for slots in document_reference_ranged_slots_by_type.values()
-        for slot in slots
-    }
-    [temp_alldocs_collection.create_index(slot) for slot in slots_to_index]
     context.log.info("✅ Created unique index on field: 'id'")
-    context.log.info(f"✅ Created indexes on fields: {slots_to_index}")
 
     # Add "_upstream" and "_downstream" fields to documents.
     context.log.info("🌊 Adding upstream/downstream traversal fields.")
     _add_linked_instances_to_alldocs(
         temp_alldocs_collection, context, document_reference_ranged_slots_by_type
     )
-    context.log.info("📖 Creating indexes on upstream/downstream traversal fields.")
-    temp_alldocs_collection.create_index("_upstream.id")
-    temp_alldocs_collection.create_index("_downstream.id")
-    # Create compound indexes to ensure index-covered queries
-    temp_alldocs_collection.create_index([("_upstream.type", 1), ("_upstream.id", 1)])
-    temp_alldocs_collection.create_index(
-        [("_downstream.type", 1), ("_downstream.id", 1)]
-    )
+
+    # Create the remaining indexes, now that we're done updating the fields we're about to index.
+    slots_to_index = {"_type_and_ancestors", "qc_status"} | {
+        slot
+        for slots in document_reference_ranged_slots_by_type.values()
+        for slot in slots
+    }
+    secondary_indexes = [IndexModel(slot) for slot in slots_to_index] + [
+        IndexModel("_upstream.id"),
+        IndexModel("_downstream.id"),
+        IndexModel([("_upstream.type", 1), ("_upstream.id", 1)]),
+        IndexModel([("_downstream.type", 1), ("_downstream.id", 1)]),
+    ]
+    context.log.info("📖 Creating secondary and traversal indexes.")
+    temp_alldocs_collection.create_indexes(secondary_indexes)
+    context.log.info(f"✅ Created indexes on fields: {slots_to_index}")
     context.log.info("✅ Created indexes on upstream/downstream traversal fields.")
 
     # Rename the temporary collection to "alldocs".
