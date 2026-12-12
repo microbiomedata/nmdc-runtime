@@ -79,6 +79,22 @@ class UserPasswordUpdateIn(BaseModel):
     # Disallow payloads that contain fields other than the ones defined here.
     model_config = ConfigDict(extra="forbid")
 
+    # The user submitting the request must specify its current password.
+    #
+    # We require this so that, if someone else gets a hold of a user's access token, that person
+    # cannot update the user's password unless they also have this other piece of information.
+    #
+    # Note: We don't use the `PasswordStr` type here because that imposes a 72-byte max length
+    #       on the user's plain text password, and users who defined their passwords before we
+    #       introduced that maximum length would not be able to specify their current password.
+    #
+    current_password: str = Field(
+        ...,
+        min_length=1,
+        description="The current password for your account.",
+        examples=["current_password_42!"],
+    )
+
     # The user submitting the request must specify its new (future) password.
     new_password: PasswordStr = Field(
         ...,
