@@ -34,6 +34,8 @@ workflows:
         - 'docker/setup-qemu-action@v4.1.0'
     '.github/workflows/python-app.yml':
         - 'actions/checkout@v6.0.2'
+        - 'docker/build-push-action@v7.1.0'
+        - 'docker/setup-buildx-action@v4.1.0'
         - 'juliangruber/sleep-action@v2.0.4'
 dependencies:
     'actions/checkout@v6.0.2':
