@@ -104,18 +104,6 @@ def migrate(
             show_default=False,
         ),
     ],
-    collection_names: Annotated[
-        list[str],
-        typer.Option(
-            "-c",
-            "--collection",
-            envvar="COLLECTION_NAMES",
-            help="Names of MongoDB collections to migrate. You can specify this option multiple times, or populate the environment variable with a space-delimited list of names.",
-            callback=ParamValidators.validate_collection_names,
-            rich_help_panel=RichHelpPanelName.MIGRATOR,
-            show_default=False,
-        ),
-    ],
     origin_mongo_host: Annotated[
         str,
         typer.Option(
@@ -125,6 +113,23 @@ def migrate(
             show_default=False,
         ),
     ],
+    collection_names: Annotated[
+        list[str],
+        typer.Option(
+            "-c",
+            "--collection",
+            envvar="COLLECTION_NAMES",
+            help=(
+                "Names of MongoDB collections to migrate. You can specify this option multiple times, "
+                "or populate the environment variable with a space-delimited list of names. If no "
+                "collections are involved (e.g. for a 'no op' migrator), omit the option and ensure "
+                "that, if the environment variable exists, its value is an empty string."
+            ),
+            callback=ParamValidators.validate_collection_names,
+            rich_help_panel=RichHelpPanelName.MIGRATOR,
+            show_default=False,
+        ),
+    ] = [],
     origin_mongo_port: Annotated[
         int,
         typer.Option(
@@ -530,10 +535,13 @@ def migrate(
         _ = revoke_standard_role_privileges(admin_database=origin_mongo_client["admin"])
         print("[green]Revoked standard role privileges on origin MongoDB server.[/green]")
 
-    # If the app is configured to get the origin data from an existing dump instead of from the
-    # "origin" MongoDB server, copy that dump into the origin dump folder now. Otherwise, dump
-    # the subject collections from the "origin" MongoDB server into the origin dump folder now.
-    if isinstance(cfg.initial_origin_dump_path, Path):
+    # If no collections were specified, there is no data to be dumped or copied, so skip this step.
+    # Otherwise, if the app is configured to get the origin data from an _existing_ dump instead of
+    # from the "origin" MongoDB server, copy that dump into the origin dump folder now. Otherwise,
+    # dump the subject collections from the "origin" MongoDB server into the origin dump folder now.
+    if len(cfg.collection_names) == 0:
+        print("[yellow]Skipping dumping collections, because none were specified.[/yellow]")
+    elif isinstance(cfg.initial_origin_dump_path, Path):
         print(f"Copying dump from '{cfg.initial_origin_dump_path}' into '{cfg.origin_dump_folder_path}'.")
         copy_contents_of_directory(
             path_to_source_dir=cfg.initial_origin_dump_path,
@@ -571,26 +579,29 @@ def migrate(
         print("[green]Dumped collections from origin MongoDB database.[/green]")
 
     # Restore the subject collections dumped from the "origin" MongoDB server into the "transformer" MongoDB server.
-    progress = make_progress_indicator_for_unbounded_task(auto_refresh=False)
-    progress.add_task(description="Restoring collections into transformer MongoDB database", total=None)
-    with cfg.transformer_mongo_database_config.make_cli_options_context(
-        include_db_option=False
-    ) as database_cli_options:
-        shell_command_parts = build_mongorestore_command(
-            mongorestore_path=cfg.mongorestore_path,
-            source_database_name=cfg.origin_mongo_database_config.name,
-            destination_database_name=cfg.transformer_mongo_database_config.name,
-            dump_folder_path=cfg.origin_dump_folder_path,
-            destination_server_cli_options=database_cli_options,
-            collection_names=cfg.collection_names,
-        )
-        run_subprocess_with_live_display(
-            shell_command_parts,
-            task_description="Restoring collections into transformer MongoDB database",
-            progress=progress,
-            on_error=dump_subprocess_failure_and_raise_runtime_error,
-        )
-    print("[green]Restored collections into transformer MongoDB database.[/green]")
+    if len(cfg.collection_names) == 0:
+        print("[yellow]Skipping restoring collections because none were specified.[/yellow]")
+    else:
+        progress = make_progress_indicator_for_unbounded_task(auto_refresh=False)
+        progress.add_task(description="Restoring collections into transformer MongoDB database", total=None)
+        with cfg.transformer_mongo_database_config.make_cli_options_context(
+            include_db_option=False
+        ) as database_cli_options:
+            shell_command_parts = build_mongorestore_command(
+                mongorestore_path=cfg.mongorestore_path,
+                source_database_name=cfg.origin_mongo_database_config.name,
+                destination_database_name=cfg.transformer_mongo_database_config.name,
+                dump_folder_path=cfg.origin_dump_folder_path,
+                destination_server_cli_options=database_cli_options,
+                collection_names=cfg.collection_names,
+            )
+            run_subprocess_with_live_display(
+                shell_command_parts,
+                task_description="Restoring collections into transformer MongoDB database",
+                progress=progress,
+                on_error=dump_subprocess_failure_and_raise_runtime_error,
+            )
+        print("[green]Restored collections into transformer MongoDB database.[/green]")
 
     # Use the migrator to transform the data within the "transformer" MongoDB server.
     with make_progress_indicator_for_unbounded_task() as progress:
@@ -602,47 +613,53 @@ def migrate(
     print("[green]Migrated data within transformer MongoDB database.[/green]")
 
     # Validate the transformed data.
-    with make_progress_indicator_for_bounded_task() as progress:
-        task_outer = progress.add_task(description="Validating collections", total=len(cfg.collection_names))
-        schema_definition = create_schema_definition()
-        validator = create_validator(schema_definition=schema_definition)
-        for collection_name in cfg.collection_names:
-            collection = transformer_db.get_collection(collection_name)
-            num_documents = collection.count_documents({})
-            task = progress.add_task(f"Validating documents in '{collection_name}'", total=num_documents)
-            for document in collection.find({}, {"_id": 0}):
-                validate_document(document=document, validator=validator)
-                progress.update(task, advance=1)
-            # Explicitly refresh the task's progress bar, in case validation took place completely
-            # in between refresh intervals (in which case, the bar may remain "empty").
-            progress.update(task, refresh=True)
-            progress.update(task_outer, advance=1)
-    print("[green]Validated documents within transformer MongoDB database.[/green]")
+    if len(cfg.collection_names) == 0:
+        print("[yellow]Skipping validation, because no collections were specified.[/yellow]")
+    else:
+        with make_progress_indicator_for_bounded_task() as progress:
+            task_outer = progress.add_task(description="Validating collections", total=len(cfg.collection_names))
+            schema_definition = create_schema_definition()
+            validator = create_validator(schema_definition=schema_definition)
+            for collection_name in cfg.collection_names:
+                collection = transformer_db.get_collection(collection_name)
+                num_documents = collection.count_documents({})
+                task = progress.add_task(f"Validating documents in '{collection_name}'", total=num_documents)
+                for document in collection.find({}, {"_id": 0}):
+                    validate_document(document=document, validator=validator)
+                    progress.update(task, advance=1)
+                # Explicitly refresh the task's progress bar, in case validation took place completely
+                # in between refresh intervals (in which case, the bar may remain "empty").
+                progress.update(task, refresh=True)
+                progress.update(task_outer, advance=1)
+        print("[green]Validated documents within transformer MongoDB database.[/green]")
 
     # Dump the (now-transformed) subject collections from the "transformer" MongoDB server.
-    progress = make_progress_indicator_for_bounded_task(
-        auto_refresh=False,
-        show_task_progress_percentage=False,
-    )
-    task = progress.add_task(
-        description="Dumping collections from transformer MongoDB database", total=len(cfg.collection_names)
-    )
-    for collection_name in cfg.collection_names:
-        with cfg.transformer_mongo_database_config.make_cli_options_context() as database_cli_options:
-            shell_command_parts = build_mongodump_command(
-                mongodump_path=cfg.mongodump_path,
-                collection_name=collection_name,
-                dump_folder_path=cfg.transformer_dump_folder_path,
-                database_cli_options=database_cli_options,
-            )
-            run_subprocess_with_live_display(
-                shell_command_parts,
-                task_description=f"Dumping collection '{collection_name}' from transformer MongoDB database",
-                progress=progress,
-                on_error=dump_subprocess_failure_and_raise_runtime_error,
-            )
-        progress.update(task, advance=1)
-    print("[green]Dumped collections from transformer MongoDB database.[/green]")
+    if len(cfg.collection_names) == 0:
+        print("[yellow]Skipping dumping collections because none were specified.[/yellow]")
+    else:
+        progress = make_progress_indicator_for_bounded_task(
+            auto_refresh=False,
+            show_task_progress_percentage=False,
+        )
+        task = progress.add_task(
+            description="Dumping collections from transformer MongoDB database", total=len(cfg.collection_names)
+        )
+        for collection_name in cfg.collection_names:
+            with cfg.transformer_mongo_database_config.make_cli_options_context() as database_cli_options:
+                shell_command_parts = build_mongodump_command(
+                    mongodump_path=cfg.mongodump_path,
+                    collection_name=collection_name,
+                    dump_folder_path=cfg.transformer_dump_folder_path,
+                    database_cli_options=database_cli_options,
+                )
+                run_subprocess_with_live_display(
+                    shell_command_parts,
+                    task_description=f"Dumping collection '{collection_name}' from transformer MongoDB database",
+                    progress=progress,
+                    on_error=dump_subprocess_failure_and_raise_runtime_error,
+                )
+            progress.update(task, advance=1)
+        print("[green]Dumped collections from transformer MongoDB database.[/green]")
 
     # If we are not running in "skip origin writes" mode, create a bookkeeper that can be used to
     # record migration events in the "origin" MongoDB server. The bookkeeper's initialization code
@@ -677,24 +694,29 @@ def migrate(
         # Restore the collections dumped from the "transformer" MongoDB server into the "origin" MongoDB
         # server, dropping the original collections from the latter.
         # Docs: https://www.mongodb.com/docs/database-tools/mongorestore/#std-option-mongorestore.--drop
-        progress = make_progress_indicator_for_unbounded_task(auto_refresh=False)
-        task = progress.add_task(description="Restoring collections into origin MongoDB database", total=None)
-        with cfg.origin_mongo_database_config.make_cli_options_context(include_db_option=False) as database_cli_options:
-            shell_command_parts = build_mongorestore_command(
-                mongorestore_path=cfg.mongorestore_path,
-                source_database_name=cfg.transformer_mongo_database_config.name,
-                destination_database_name=cfg.origin_mongo_database_config.name,
-                dump_folder_path=cfg.transformer_dump_folder_path,
-                destination_server_cli_options=database_cli_options,
-            )
-            run_subprocess_with_live_display(
-                shell_command_parts,
-                task_description="Restoring collections into origin MongoDB database",
-                progress=progress,
-                on_error=dump_subprocess_failure_and_raise_runtime_error,
-            )
-        progress.update(task, advance=1)
-        print("[green]Restored collections into origin MongoDB database.[/green]")
+        if len(cfg.collection_names) == 0:
+            print("[yellow]Skipping restoring collections because none were specified.[/yellow]")
+        else:
+            progress = make_progress_indicator_for_unbounded_task(auto_refresh=False)
+            task = progress.add_task(description="Restoring collections into origin MongoDB database", total=None)
+            with cfg.origin_mongo_database_config.make_cli_options_context(
+                include_db_option=False
+            ) as database_cli_options:
+                shell_command_parts = build_mongorestore_command(
+                    mongorestore_path=cfg.mongorestore_path,
+                    source_database_name=cfg.transformer_mongo_database_config.name,
+                    destination_database_name=cfg.origin_mongo_database_config.name,
+                    dump_folder_path=cfg.transformer_dump_folder_path,
+                    destination_server_cli_options=database_cli_options,
+                )
+                run_subprocess_with_live_display(
+                    shell_command_parts,
+                    task_description="Restoring collections into origin MongoDB database",
+                    progress=progress,
+                    on_error=dump_subprocess_failure_and_raise_runtime_error,
+                )
+            progress.update(task, advance=1)
+            print("[green]Restored collections into origin MongoDB database.[/green]")
 
         # If we have a bookkeeper, use it to record an event indicating that a migration has been completed.
         if isinstance(bookkeeper, Bookkeeper):
@@ -714,7 +736,9 @@ def migrate(
         print("[green]Restored standard role privileges on origin MongoDB server.[/green]")
 
     # Generate a before-and-after diff of each collection, if the user requested that we do so.
-    if cfg.show_diff:
+    if cfg.show_diff and len(cfg.collection_names) == 0:
+        print("[yellow]Skipping diff, because no collections were specified.[/yellow]")
+    elif cfg.show_diff:
         print("Generating before-and-after diff of each collection.")
         # Restore the subject collections dumped from the "origin" MongoDB server into the "transformer" MongoDB server.
         #
