@@ -46,12 +46,19 @@ class ParamValidators:
         Confirm all collection names are unique and no collection name is an empty string.
         Then, normalize the collection name(s) into a list of strings.
 
+        An empty list is valid because our migration framework has the concept of a "no op" migrator,
+        which does not involve any collections.
+
         Although we _could_ _silently_ de-duplicate the list of collection names, we are opting to
         inform the user about duplicates because it might be indicative of a misunderstanding or a
         typo on their part, and we want them to become aware of it as early as possible.
 
         >>> from types import SimpleNamespace, new_class
         >>> mock_ctx = SimpleNamespace(resilient_parsing=False)
+        >>> ParamValidators.validate_collection_names(mock_ctx, [])  # empty list
+        []
+        >>> ParamValidators.validate_collection_names(mock_ctx, "")  # empty string (not in a list)
+        []
         >>> ParamValidators.validate_collection_names(mock_ctx, "a")  # single-name string
         ['a']
         >>> ParamValidators.validate_collection_names(mock_ctx, ["a"])  # single-name list
@@ -68,10 +75,6 @@ class ParamValidators:
         Traceback (most recent call last):
         ...
         click.exceptions.BadParameter: Collection name cannot be an empty string.
-        >>> ParamValidators.validate_collection_names(mock_ctx, "")  # empty string
-        Traceback (most recent call last):
-        ...
-        click.exceptions.BadParameter: At least one collection name must be specified.
         >>> ParamValidators.validate_collection_names(mock_ctx, [" "])  # whitespace string in list
         Traceback (most recent call last):
         ...
@@ -90,10 +93,6 @@ class ParamValidators:
             normalized_collection_names = collection_names.split()
         else:
             normalized_collection_names = list(collection_names)
-
-        # Check for no collections.
-        if len(normalized_collection_names) == 0:
-            raise typer.BadParameter("At least one collection name must be specified.")
 
         # Check for empty strings or all-whitespace strings.
         for name in normalized_collection_names:
