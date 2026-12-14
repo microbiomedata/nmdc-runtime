@@ -66,7 +66,7 @@ dependencies = [
     #       Docs: https://pyinstrument.readthedocs.io/en/latest/guide.html#profile-a-web-request-in-fastapi
     "pyinstrument",
     "python-dotenv",
-    "python-jose[cryptography]",
+    "pyjwt[crypto]",
     # Note: python-multipart version `0.0.18` introduced a patch for a security issue (CVE-2024-53981).
     #       Reference: https://github.com/microbiomedata/nmdc-runtime/security/dependabot/8
     "python-multipart >= 0.0.18",

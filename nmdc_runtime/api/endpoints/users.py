@@ -1,12 +1,12 @@
-import json
 import logging
 from datetime import timedelta
 from typing import Annotated
 
 import pymongo.database
 import requests
+import jwt
 from fastapi import Depends, APIRouter, HTTPException, status, Cookie
-from jose import jws, JWTError
+from jwt.exceptions import PyJWTError
 from passlib.exc import PasswordSizeError, PasswordValueError
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, PlainTextResponse
@@ -145,12 +145,14 @@ async def login_for_access_token(
         # creating that user record if it doesn't already exist.
         if not form_data.client_secret:
             try:
-                payload = jws.verify(
+                payload = jwt.decode(
                     form_data.client_id,
-                    ORCID_JWK,
+                    key=jwt.PyJWK.from_dict(ORCID_JWK),
                     algorithms=[ORCID_JWS_VERITY_ALGORITHM],
+                    # Preserve prior `python-jose` `jws.verify` behavior of checking only the signature.
+                    # Note: We migrated from `python-jose` to `pyjwt` in December, 2026.
+                    options={"verify_aud": False, "verify_exp": False},
                 )
-                payload = json.loads(payload.decode())
                 issuer: str = payload.get("iss")
                 if issuer != ORCID_BASE_URL:
                     raise credentials_exception
@@ -178,7 +180,7 @@ async def login_for_access_token(
                     expires_delta=access_token_expires,
                 )
 
-            except JWTError:
+            except PyJWTError:
                 raise credentials_exception
         else:  # form_data.client_secret
             site = authenticate_site_client(

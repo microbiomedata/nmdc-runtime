@@ -4,14 +4,15 @@ from typing import List, Optional
 
 import pymongo.database
 from fastapi import Depends, HTTPException, status
-from jose import jwt
+import jwt
+from jwt.exceptions import ExpiredSignatureError, PyJWTError
 from pydantic import BaseModel, ConfigDict, Field
-from jose.exceptions import ExpiredSignatureError, JWTClaimsError, JWTError
 
 from nmdc_runtime.api.core.auth import (
     verify_password,
     TokenData,
     optional_oauth2_scheme,
+    JWT_CLAIM_ERRORS,
 )
 from nmdc_runtime.api.db.mongo import get_mongo_db
 from nmdc_runtime.api.models.user import (
@@ -132,10 +133,10 @@ async def get_current_client_site(
     except ExpiredSignatureError as e:
         logging.exception(e)
         raise expired_token_exception
-    except JWTClaimsError as e:
+    except JWT_CLAIM_ERRORS as e:
         logging.exception(e)
         raise invalid_claims_exception
-    except (JWTError, AttributeError) as e:
+    except (PyJWTError, AttributeError) as e:
         logging.exception(e)
         raise invalid_token_exception
 

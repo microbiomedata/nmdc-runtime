@@ -4,14 +4,15 @@ from typing import Annotated, List, Optional, Union
 
 import pymongo.database
 from fastapi import Depends, HTTPException, status
-from jose import jwt
+import jwt
+from jwt.exceptions import ExpiredSignatureError, PyJWTError
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
-from jose.exceptions import ExpiredSignatureError, JWTClaimsError, JWTError
 
 from nmdc_runtime.api.core.auth import (
     verify_password,
     SECRET_KEY,
     ALGORITHM,
+    JWT_CLAIM_ERRORS,
     oauth2_scheme,
     credentials_exception,
     TokenData,
@@ -211,10 +212,10 @@ async def get_current_user_and_subject_prefix(
     except ExpiredSignatureError as e:
         logging.exception(e)
         raise expired_token_exception
-    except JWTClaimsError as e:
+    except JWT_CLAIM_ERRORS as e:
         logging.exception(e)
         raise invalid_claims_exception
-    except (JWTError, AttributeError) as e:
+    except (PyJWTError, AttributeError) as e:
         logging.exception(e)
         raise invalid_token_exception
 
