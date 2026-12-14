@@ -33,7 +33,7 @@ RUN apt-get update && \
 
 # Install `uv` (the `uv` docs recommend pinning to a specific `uv` version, so we have done that).
 # Docs: https://docs.astral.sh/uv/guides/integration/docker/#installing-uv
-COPY --from=ghcr.io/astral-sh/uv:0.11.11 /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /uvx /bin/
 
 # Configure `uv` to not install development dependencies.
 # Docs: https://docs.astral.sh/uv/guides/integration/docker/#installing-a-project
