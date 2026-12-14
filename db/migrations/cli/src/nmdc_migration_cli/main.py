@@ -9,6 +9,7 @@ from typing import Annotated
 import pymongo
 import typer
 from rich import print
+from rich.panel import Panel
 from mongo_diff.mongo_diff import Comparator
 
 from nmdc_migration_cli.lib.bookkeeping import Bookkeeper, MigrationEvent
@@ -403,6 +404,23 @@ def migrate(
         logger.addHandler(handler)
         logger.debug(f"Configuration: {cfg.get_redacted_dict()}")
 
+    # If no collections were specified, print a prominent message to the user.
+    #
+    # Note: Although specifying no collections is correct when running a "no op" migrator,
+    #       it is incorrect when running other migrators. We want the user to be aware of
+    #       what is happening, in case it was not intentional on their part.
+    #
+    no_collections_were_specified: bool = len(cfg.collection_names) == 0
+    if no_collections_were_specified:
+        print(
+            Panel(
+                "No collections were specified. All dump/restore, validation, and diffing steps will be skipped.",
+                title="[bold yellow]No collections were specified[/bold yellow]",
+                border_style="yellow",
+                expand=False,
+            )
+        )
+
     # If the script is configured to access both the origin MongoDB server and the transformer MongoDB server
     # at the same hostname and port, display a warning (since that might not have been intentional).
     mongo_servers_are_same: bool = (
@@ -539,8 +557,8 @@ def migrate(
     # Otherwise, if the app is configured to get the origin data from an _existing_ dump instead of
     # from the "origin" MongoDB server, copy that dump into the origin dump folder now. Otherwise,
     # dump the subject collections from the "origin" MongoDB server into the origin dump folder now.
-    if len(cfg.collection_names) == 0:
-        print("[yellow]Skipping dumping collections, because none were specified.[/yellow]")
+    if no_collections_were_specified:
+        print("[yellow]Skipping dumping collections from origin MongoDB database, because none were specified.[/yellow]")
     elif isinstance(cfg.initial_origin_dump_path, Path):
         print(f"Copying dump from '{cfg.initial_origin_dump_path}' into '{cfg.origin_dump_folder_path}'.")
         copy_contents_of_directory(
@@ -579,8 +597,8 @@ def migrate(
         print("[green]Dumped collections from origin MongoDB database.[/green]")
 
     # Restore the subject collections dumped from the "origin" MongoDB server into the "transformer" MongoDB server.
-    if len(cfg.collection_names) == 0:
-        print("[yellow]Skipping restoring collections because none were specified.[/yellow]")
+    if no_collections_were_specified:
+        print("[yellow]Skipping restoring collections into transformer MongoDB database, because none were specified.[/yellow]")
     else:
         progress = make_progress_indicator_for_unbounded_task(auto_refresh=False)
         progress.add_task(description="Restoring collections into transformer MongoDB database", total=None)
@@ -613,8 +631,8 @@ def migrate(
     print("[green]Migrated data within transformer MongoDB database.[/green]")
 
     # Validate the transformed data.
-    if len(cfg.collection_names) == 0:
-        print("[yellow]Skipping validation, because no collections were specified.[/yellow]")
+    if no_collections_were_specified:
+        print("[yellow]Skipping validating documents within transformer MongoDB database, because none were specified.[/yellow]")
     else:
         with make_progress_indicator_for_bounded_task() as progress:
             task_outer = progress.add_task(description="Validating collections", total=len(cfg.collection_names))
@@ -634,8 +652,8 @@ def migrate(
         print("[green]Validated documents within transformer MongoDB database.[/green]")
 
     # Dump the (now-transformed) subject collections from the "transformer" MongoDB server.
-    if len(cfg.collection_names) == 0:
-        print("[yellow]Skipping dumping collections because none were specified.[/yellow]")
+    if no_collections_were_specified:
+        print("[yellow]Skipping dumping collections from transformer MongoDB database, because none were specified.[/yellow]")
     else:
         progress = make_progress_indicator_for_bounded_task(
             auto_refresh=False,
@@ -694,8 +712,8 @@ def migrate(
         # Restore the collections dumped from the "transformer" MongoDB server into the "origin" MongoDB
         # server, dropping the original collections from the latter.
         # Docs: https://www.mongodb.com/docs/database-tools/mongorestore/#std-option-mongorestore.--drop
-        if len(cfg.collection_names) == 0:
-            print("[yellow]Skipping restoring collections because none were specified.[/yellow]")
+        if no_collections_were_specified:
+            print("[yellow]Skipping restoring collections into origin MongoDB database, because none were specified.[/yellow]")
         else:
             progress = make_progress_indicator_for_unbounded_task(auto_refresh=False)
             task = progress.add_task(description="Restoring collections into origin MongoDB database", total=None)
@@ -736,8 +754,8 @@ def migrate(
         print("[green]Restored standard role privileges on origin MongoDB server.[/green]")
 
     # Generate a before-and-after diff of each collection, if the user requested that we do so.
-    if cfg.show_diff and len(cfg.collection_names) == 0:
-        print("[yellow]Skipping diff, because no collections were specified.[/yellow]")
+    if cfg.show_diff and no_collections_were_specified:
+        print("[yellow]Skipping generating before-and-after diff, because no collections were specified.[/yellow]")
     elif cfg.show_diff:
         print("Generating before-and-after diff of each collection.")
         # Restore the subject collections dumped from the "origin" MongoDB server into the "transformer" MongoDB server.
