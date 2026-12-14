@@ -558,7 +558,9 @@ def migrate(
     # from the "origin" MongoDB server, copy that dump into the origin dump folder now. Otherwise,
     # dump the subject collections from the "origin" MongoDB server into the origin dump folder now.
     if no_collections_were_specified:
-        print("[yellow]Skipping dumping collections from origin MongoDB database, because none were specified.[/yellow]")
+        print(
+            "[yellow]Skipping dumping collections from origin MongoDB database, because none were specified.[/yellow]"
+        )
     elif isinstance(cfg.initial_origin_dump_path, Path):
         print(f"Copying dump from '{cfg.initial_origin_dump_path}' into '{cfg.origin_dump_folder_path}'.")
         copy_contents_of_directory(
@@ -598,7 +600,9 @@ def migrate(
 
     # Restore the subject collections dumped from the "origin" MongoDB server into the "transformer" MongoDB server.
     if no_collections_were_specified:
-        print("[yellow]Skipping restoring collections into transformer MongoDB database, because none were specified.[/yellow]")
+        print(
+            "[yellow]Skipping restoring collections into transformer MongoDB database, because none were specified.[/yellow]"
+        )
     else:
         progress = make_progress_indicator_for_unbounded_task(auto_refresh=False)
         progress.add_task(description="Restoring collections into transformer MongoDB database", total=None)
@@ -632,7 +636,9 @@ def migrate(
 
     # Validate the transformed data.
     if no_collections_were_specified:
-        print("[yellow]Skipping validating documents within transformer MongoDB database, because none were specified.[/yellow]")
+        print(
+            "[yellow]Skipping validating documents within transformer MongoDB database, because none were specified.[/yellow]"
+        )
     else:
         with make_progress_indicator_for_bounded_task() as progress:
             task_outer = progress.add_task(description="Validating collections", total=len(cfg.collection_names))
@@ -653,7 +659,9 @@ def migrate(
 
     # Dump the (now-transformed) subject collections from the "transformer" MongoDB server.
     if no_collections_were_specified:
-        print("[yellow]Skipping dumping collections from transformer MongoDB database, because none were specified.[/yellow]")
+        print(
+            "[yellow]Skipping dumping collections from transformer MongoDB database, because none were specified.[/yellow]"
+        )
     else:
         progress = make_progress_indicator_for_bounded_task(
             auto_refresh=False,
@@ -713,7 +721,9 @@ def migrate(
         # server, dropping the original collections from the latter.
         # Docs: https://www.mongodb.com/docs/database-tools/mongorestore/#std-option-mongorestore.--drop
         if no_collections_were_specified:
-            print("[yellow]Skipping restoring collections into origin MongoDB database, because none were specified.[/yellow]")
+            print(
+                "[yellow]Skipping restoring collections into origin MongoDB database, because none were specified.[/yellow]"
+            )
         else:
             progress = make_progress_indicator_for_unbounded_task(auto_refresh=False)
             task = progress.add_task(description="Restoring collections into origin MongoDB database", total=None)
