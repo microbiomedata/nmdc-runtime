@@ -14,7 +14,15 @@ from fastapi.security import (
     HTTPAuthorizationCredentials,
 )
 from fastapi.security.utils import get_authorization_scheme_param
-from jose import JWTError, jwt
+import jwt
+from jwt.exceptions import (
+    ImmatureSignatureError,
+    InvalidAudienceError,
+    InvalidIssuedAtError,
+    InvalidIssuerError,
+    MissingRequiredClaimError,
+    PyJWTError,
+)
 from passlib.context import CryptContext
 from pydantic import BaseModel
 from starlette.requests import Request
@@ -145,11 +153,25 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     return encoded_jwt
 
 
+# Define a set of JWT-related exceptions that other modules can import and `expect`.
+#
+# Note: This is an analog to the `JWTClaimsError` class from `python-jose` library,
+#       which we migrated away from because it was no longer being maintained.
+#
+JWT_CLAIM_ERRORS = (
+    ImmatureSignatureError,
+    InvalidAudienceError,
+    InvalidIssuedAtError,
+    InvalidIssuerError,
+    MissingRequiredClaimError,
+)
+
+
 def get_access_token_expiration(token) -> datetime:
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         return payload.get("exp")
-    except JWTError:
+    except PyJWTError:
         raise credentials_exception
 
 
