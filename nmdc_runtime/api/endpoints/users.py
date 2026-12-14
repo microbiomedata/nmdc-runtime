@@ -149,8 +149,12 @@ async def login_for_access_token(
                     form_data.client_id,
                     key=jwt.PyJWK.from_dict(ORCID_JWK),
                     algorithms=[ORCID_JWS_VERITY_ALGORITHM],
-                    # Preserve prior `python-jose` `jws.verify` behavior of checking only the signature.
-                    # Note: We migrated from `python-jose` to `pyjwt` in December, 2026.
+                    # Preserve prior `python-jose` behavior of checking only the signature.
+                    #
+                    # Note: We migrated from `python-jose` to `pyjwt` in December, 2026, and this is
+                    #       how `python-jose` behaved, and I didn't want to change it without first
+                    #       understanding _why_ someone opted to have it behave that way.
+                    #
                     options={"verify_aud": False, "verify_exp": False},
                 )
                 issuer: str = payload.get("iss")
