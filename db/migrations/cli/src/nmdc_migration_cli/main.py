@@ -415,9 +415,9 @@ def migrate(
         print(
             Panel(
                 "No collections were specified. "
-                "This is only appropriate when running a \"no op\" migrator. "
-                "All dump/restore, validation, and diffing steps will be skipped.",
-                title="[bold yellow]No collections specified[/bold yellow]",
+                "All dump, restore, validate, and diff steps will be skipped. "
+                "[bold]This is only appropriate for running a \"no op\" migrator.[/bold]",
+                title="[bold yellow]Notice: No collections were specified[/bold yellow]",
                 border_style="yellow",
                 expand=False,
             )
@@ -639,7 +639,7 @@ def migrate(
     # Validate the transformed data.
     if no_collections_were_specified:
         print(
-            "[yellow]Skipping validating documents within transformer MongoDB database, because none were specified.[/yellow]"
+            "[yellow]Skipping validating documents within transformer MongoDB database, because no collections were specified.[/yellow]"
         )
     else:
         with make_progress_indicator_for_bounded_task() as progress:
