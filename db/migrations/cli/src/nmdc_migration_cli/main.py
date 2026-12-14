@@ -414,8 +414,10 @@ def migrate(
     if no_collections_were_specified:
         print(
             Panel(
-                "No collections were specified. All dump/restore, validation, and diffing steps will be skipped.",
-                title="[bold yellow]No collections were specified[/bold yellow]",
+                "No collections were specified. "
+                "This is only appropriate when running a \"no op\" migrator. "
+                "All dump/restore, validation, and diffing steps will be skipped.",
+                title="[bold yellow]No collections specified[/bold yellow]",
                 border_style="yellow",
                 expand=False,
             )
